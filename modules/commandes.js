@@ -132,7 +132,7 @@
       photos.length?h('div',{class:'row'},photos.map(ph=>h('a',{href:ph.url},ph.name||'Photo du colis'))):null);
   }
   function detail(o,late){
-    const partner=artisan(o), ref=product(o);
+    const partner=artisan(o), ref=product(o), listing=C.find('listings',o.listingId);
     return h('article',{class:'panel order-detail','aria-labelledby':'orderHeading'},
       h('div',{class:'order-mobile-back'},orderLink('← Liste des commandes',null,'btn ghost')),
       h('header',{class:'panel-head'},
@@ -143,6 +143,7 @@
         block('Commande et expédition',dataFields([
           ['Référence',ref?C.link(ref.name,'produits',ref.id):productName(o)],
           ['Artisan',partner?C.link(partner.name,'artisans',partner.id):'—'],
+          ...(listing?[['Annonce',h('a',{href:C.marketPath(listing.platform,partner?.id||'a-classer',listing.id)},C.titleOf('listings',listing))]]:[]),
           ['Client',o.customer],['Pays de livraison',o.country],['Quantité',String(C.num(o.qty)||1)],
           ['Transporteur',o.carrier?C.label(C.CARRIERS,o.carrier):'—'],['N° de suivi',tracking(o)],['Expédiée le',stamp(o,'shippedAt')]
         ]),o.notes?h('p',{class:'small muted',style:'white-space:pre-wrap'},o.notes):null),

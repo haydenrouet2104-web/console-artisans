@@ -34,3 +34,32 @@ La console distingue le chiffre d’affaires enregistré du résultat estimé. L
 - [Shopify, vues de commandes](https://help.shopify.com/en/manual/fulfillment/managing-orders/viewing-orders/filtering-orders) pour les filtres par état d’exécution.
 - [Pipedrive, pipeline](https://support.pipedrive.com/en/article/pipeline-view) pour le suivi de la prochaine activité.
 - [Faire, portail des marques](https://www.faire.com/support/articles/360058339091) pour la séparation entre commandes, catalogue et analyse.
+
+## Espaces par plateforme
+
+Le menu **Plateformes** ouvre un répertoire distinct par canal. Un client peut être rattaché avant l’ajout de sa première annonce. Les listes regroupent, par artisan, les annonces du canal et les commandes saisies. Une commande ne contribue aux compteurs d’une annonce que si le champ **Annonce associée** est renseigné. Les anciennes commandes restent consultables dans l’espace Ventes.
+
+La démo Etsy contient trois clients fictifs et cinq annonces, dont deux pour un même produit. Elles permettent de vérifier que les commandes ne sont pas attribuées à plusieurs annonces par erreur.
+
+## Relier une boutique Etsy
+
+Les scripts Python de l’archive complète permettent une consultation en lecture seule depuis cet ordinateur. GitHub Pages affiche la démo publique et ne stocke aucun identifiant ou jeton Etsy.
+
+1. Créez une application autorisée sur le [portail développeur Etsy](https://developers.etsy.com/documentation/) avec son adresse de retour HTTPS enregistrée. Pour une boutique cliente, le niveau d’accès de l’application doit autoriser cette utilisation.
+2. Configurez uniquement sur votre ordinateur les variables d’environnement `ATELIER_ETSY_KEY` et `ATELIER_ETSY_SECRET`. Conservez les secrets et le fichier des boutiques en dehors du projet. Le fichier n’est jamais servi par la console.
+3. À la racine du ZIP extrait, exécutez la commande suivante avec l’identifiant numérique de la boutique et votre adresse de retour HTTPS. Son propriétaire ouvre le lien et autorise la lecture. L’adresse de retour se colle uniquement dans le champ masqué du script.
+
+```sh
+python3 server/authorize_etsy.py --callback https://votre-domaine/retour-etsy \
+  --shop IDENTIFIANT_BOUTIQUE --shops ~/.config/atelier/etsy-shops.json
+```
+
+4. Démarrez cette version sur votre ordinateur :
+
+```sh
+python3 server/etsy.py --shops ~/.config/atelier/etsy-shops.json
+```
+
+Ouvrez http://127.0.0.1:8000/#market/etsy puis choisissez une **Boutique Etsy connectée**. L’autorisation peut être répétée pour chaque boutique. Pour voir les commandes privées depuis d’autres appareils, il faut un hébergement privé et une connexion utilisateur adaptés.
+
+Le connecteur affiche les annonces par statut, le prix, la photo, les favoris et le nombre de commandes payées et non expédiées contenant cette annonce. Il relit la fiche une fois par minute tant qu’elle est visible. Etsy calcule les vues quotidiennement pour les annonces actives. Un compteur de vues nul ou indisponible est affiché sous forme de tiret, car Etsy ne garantit pas qu’un zéro représente un total confirmé. Les statistiques avancées de trafic restent accessibles dans le [Gestionnaire de boutique Etsy](https://help.etsy.com/hc/en-us/articles/115015774268-How-to-Use-Etsy-Stats-for-Your-Shop).

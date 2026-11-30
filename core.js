@@ -38,7 +38,7 @@ C.uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 /* ---------- Référentiels ---------- */
 C.PLATFORMS = [
   ['ebay_fr','eBay France'],['ebay_com','eBay US'],['ebay_de','eBay Allemagne'],['amazon_fr','Amazon France'],
-  ['cdiscount','Cdiscount'],['fnac','Fnac'],['manomano','ManoMano'],['etsy','Etsy (boutique artisan)'],['autre','Autre']
+  ['cdiscount','Cdiscount'],['fnac','Fnac'],['manomano','ManoMano'],['etsy','Etsy'],['autre','Autre']
 ];
 C.CARRIERS = [
   ['colissimo','Colissimo'],['lettre_suivie','Lettre suivie La Poste'],['mondial_relay','Mondial Relay'],['chronopost','Chronopost'],
@@ -110,7 +110,7 @@ C.schemas = {
   orders:{title:'Commande', fields:[
     {k:'ref',label:'N° de commande marketplace',req:1},{k:'date',label:'Date',type:'date'},
     {k:'platform',label:'Plateforme',type:'select',options:C.PLATFORMS},{k:'status',label:'Statut',type:'select',options:sel('orders')},
-    {k:'productId',label:'Produit',type:'ref',ref:'products'},{k:'qty',label:'Quantité',type:'number'},
+    {k:'productId',label:'Produit',type:'ref',ref:'products'},{k:'listingId',label:'Annonce associée (facultatif)',type:'ref',ref:'listings',hint:'Relie la commande à cette annonce dans la console.'},{k:'qty',label:'Quantité',type:'number'},
     {k:'price',label:'Prix payé par le client (€ TTC, unité)',type:'number'},{k:'buy',label:"Prix d'achat artisan (€, unité)",type:'number',hint:'Vide = prix du produit'},
     {k:'shipCost',label:'Coût réel de livraison (€)',type:'number',hint:'Vide = coût du produit'},{k:'country',label:'Pays de livraison'},
     {k:'customer',label:'Client (nom ou pseudo)'},{k:'carrier',label:'Transporteur',type:'select',options:C.CARRIERS},
@@ -130,7 +130,7 @@ C.schemas = {
     {k:'productId',label:'Produit',type:'ref',ref:'products',req:1},{k:'platform',label:'Plateforme',type:'select',options:C.PLATFORMS},
     {k:'status',label:'Statut',type:'select',options:sel('listings')},{k:'lang',label:'Langue',type:'select',options:[['fr','Français'],['en','Anglais'],['de','Allemand']]},
     {k:'price',label:'Prix affiché (€)',type:'number'},{k:'url',label:"Lien de l'annonce (https)"},
-    {k:'title',label:'Titre',wide:1},{k:'description',label:'Description',type:'textarea',wide:1},{k:'keywords',label:'Mots-clés',wide:1}]},
+    {k:'externalId',label:'Identifiant de l’annonce sur la plateforme',hint:'Facultatif. Sert à identifier une annonce importée.'},{k:'title',label:'Titre',wide:1},{k:'description',label:'Description',type:'textarea',wide:1},{k:'keywords',label:'Mots-clés',wide:1}]},
   artisans:{title:'Artisan', fields:[
     {k:'name',label:'Nom',req:1},{k:'company',label:'Atelier / entreprise'},{k:'specialty',label:'Spécialité'},
     {k:'stage',label:'Étape',type:'select',options:sel('artisans')},{k:'city',label:'Ville'},{k:'region',label:'Région'},
@@ -233,6 +233,19 @@ C.demoData = function(){
     {id:'l3',productId:'p1',platform:'ebay_de',status:'brouillon',lang:'de',price:150,title:'Steinzeugvase Dune'},
     {id:'l4',productId:'p5',platform:'ebay_fr',status:'brouillon',lang:'fr',price:130,title:'Duo de grands bols Falaise'}
   ];
+  listings.push(
+    {id:'le1',productId:'p1',platform:'etsy',status:'en_ligne',lang:'fr',price:150,title:'Vase Dune · Grès tourné à la main',description:'Grès émaillé, silhouette sculpturale et finition mate. Fiche de démonstration.',externalId:'DEMO-ETSY-01',demoStats:{views:624,favorites:37}},
+    {id:'le2',productId:'p2',platform:'etsy',status:'en_ligne',lang:'fr',price:240,title:'Service Sable · Assiettes en grès',description:'Service de table en grès aux nuances de sable.',externalId:'DEMO-ETSY-02',demoStats:{views:391,favorites:24}},
+    {id:'le3',productId:'p5',platform:'etsy',status:'brouillon',lang:'fr',price:130,title:'Duo de bols Falaise',description:'Duo de bols préparé pour la prochaine collection.',externalId:'DEMO-ETSY-03'},
+    {id:'le4',productId:'p3',platform:'etsy',status:'en_ligne',lang:'fr',price:165,title:'Nappe Sauge · Lin lavé',description:'Linge de table en lin lavé, coloris sauge.',externalId:'DEMO-ETSY-04',demoStats:{views:215,favorites:18}},
+    {id:'le5',productId:'p1',platform:'etsy',status:'pause',lang:'fr',price:150,title:'Vase Dune · Édition cadeau',description:'Annonce distincte pour illustrer une offre cadeau.',externalId:'DEMO-ETSY-05',demoStats:{favorites:9}}
+  );
+  orders.unshift(...[
+    ['oe1','EX-ET-304','le1','recue',0],['oe2','EX-ET-303','le1','transmise',1],['oe3','EX-ET-302','le2','transmise',2],['oe4','EX-ET-301','le4','livree',5]
+  ].map(([id,ref,listingId,status,days],i)=>{
+    const listing=listings.find(l=>l.id===listingId);
+    return {id,ref,listingId,status,date:offset(days),platform:'etsy',productId:listing.productId,price:listing.price,qty:1,country:'France',customer:'Acheteur fictif Etsy '+(i+1)};
+  }));
   const accounts=[{id:'ac1',platform:'eBay (exemple)',status:'en_cours',vault:'Gestionnaire de mots de passe'}];
   const tasks=[
     {id:'tk1',title:'Valider le parcours de transmission avec l’atelier pilote',area:'artisans',status:'en_cours',due:offset(-2)},
@@ -246,7 +259,20 @@ C.demoData = function(){
   ];
   return {settings:null,orders,products,listings,artisans,tickets,accounts,tasks,journal};
 };
-C.setDemo = on => { demo = on ? (demo || C.demoData()) : null; C.closeDrawer(false); document.getElementById('q').value=''; if(recordId) { recordId=''; history.replaceState(null,'','#'+current); } if(C.loaded&&!C.caps.db) setLive(demo?'':'warn',demo?'Démonstration':'Session locale'); C.rerender(true); };
+C.setDemo = on => {
+  demo = on ? (demo || C.demoData()) : null;
+  C.closeDrawer(false);
+  document.getElementById('q').value='';
+  if(current==='market'&&routeParts.length>1){
+    routeParts=routeParts.slice(0,1);
+    history.replaceState(null,'',C.marketPath(routeParts[0]));
+  }else if(recordId){
+    recordId='';
+    history.replaceState(null,'','#'+current);
+  }
+  if(C.loaded&&!C.caps.db) setLive(demo?'':'warn',demo?'Démonstration':'Session locale');
+  C.rerender(true);
+};
 
 
 /* ---------- Navigation et rendu ---------- */
@@ -261,6 +287,7 @@ C.workspaces = [
   { title:'Organisation', icon:'settings', secondary:true, views:[['lancement','Plan de lancement'],['fil','Journal interne'],['mails','Messagerie'],['comptes','Comptes et accès'],['reglages','Réglages']] }
 ];
 const titles = Object.fromEntries(C.workspaces.flatMap(group => group.views));
+titles.market='Plateformes';
 const descriptions = {
   commandes:'Préparez la transmission à l’artisan, suivez les colis et gérez les incidents.',
   livraisons:'Suivi des transporteurs, dates d’expédition et preuves d’envoi.',
@@ -318,7 +345,9 @@ C.lateOrders = () => C.list('orders').filter(o=>{
   const artisan = C.find('artisans', C.find('products',o.productId)?.artisanId);
   return C.daysSince(o.date) > (C.num(artisan?.delayDays)||3);
 });
-let current = 'apercu', recordId = '', lastKey;
+let current = 'apercu', recordId = '', routeParts = [], lastKey;
+C.marketPath=(platform,shop,listing)=>'#market/'+[platform,shop,listing].filter(Boolean).map(encodeURIComponent).join('/');
+C.marketRoute=()=>({platform:routeParts[0]||'etsy',shop:routeParts[1]||'',listing:routeParts[2]||''});
 C.current = () => current;
 C.recordId = () => recordId;
 C.go = (key, id) => {
@@ -347,10 +376,20 @@ function renderNavigation(){
       group.icon==='orders' && signature?h('span',{class:'nav-count',title:'Commandes à transmettre'},signature):null);
     target.append(link);
   }
+  const platform=C.marketRoute().platform;
+  const marketNav=document.getElementById('marketNav');
+  const marks={etsy:'E',ebay_fr:'e',ebay_com:'e',ebay_de:'e',amazon_fr:'a',cdiscount:'C',fnac:'F',manomano:'M',autre:'·'};
+  const channels=[...C.PLATFORMS].sort(([a],[b])=>Number(b==='etsy')-Number(a==='etsy'));
+  marketNav.replaceChildren(...channels.map(([key,name])=>{
+    const here=current==='market'&&key===platform;
+    return h('a',{class:'nav-item market-nav-link'+(here?' on':''),href:C.marketPath(key),'aria-current':here?'location':null,
+      onclick:e=>{if(e.currentTarget.hash===location.hash&&document.getElementById('rail').classList.contains('on'))closeMenu(true);}},
+      h('span',{class:'market-mark','data-platform':key,'aria-hidden':'true'},marks[key]),name);
+  }));
   const sub=document.getElementById('subNav');
-  sub.hidden=active.views.length<2;
-  sub.replaceChildren(...active.views.map(([key,title])=>h('a',{href:'#'+key,'aria-current':key===current?'page':null},title)));
-  document.getElementById('breadcrumb').textContent=active.title;
+  sub.hidden=!active||active.views.length<2;
+  sub.replaceChildren(...(active?.views||[]).map(([key,title])=>h('a',{href:'#'+key,'aria-current':key===current?'page':null},title)));
+  document.getElementById('breadcrumb').textContent=active?.title||C.label(C.PLATFORMS,platform);
 }
 function renderMode(){
   const mode=document.getElementById('modeBar');
@@ -375,7 +414,7 @@ C.rerender = function(force=false){
   title.textContent=titles[current];
   const desc=document.getElementById('viewDescription');
   desc.textContent=descriptions[current]||'';
-  document.getElementById('viewHead').hidden=current==='apercu';
+  document.getElementById('viewHead').hidden=['apercu','market'].includes(current);
   renderNavigation(); renderMode();
   root.replaceChildren();
   root.dataset.view=current;
@@ -401,20 +440,24 @@ C.rerender = function(force=false){
   lastKey=current;
 };
 function route(){
-  const [key,id]=location.hash.slice(1).split('/');
+  const [key,...encoded]=location.hash.slice(1).split('/');
+  const id=encoded[0];
   const next=Object.hasOwn(titles,key)?key:'apercu';
   let nextId='';
   try{ nextId=decodeURIComponent(id||''); }catch{}
+  const nextParts=encoded.slice(0,3).map(part=>{try{return decodeURIComponent(part);}catch{return '';}});
+  const marketChanged=next==='market'&&nextParts.join('/')!==routeParts.join('/');
   const changed=current!==next;
   const recordChanged=recordId!==nextId;
-  current=next; recordId=nextId;
-  if(changed) document.getElementById('q').value='';
+  if (next==='market'&&!C.PLATFORMS.some(([k])=>k===nextParts[0])) nextParts.splice(0,nextParts.length,'etsy');
+  current=next; recordId=next==='market'?'':nextId; routeParts=nextParts;
+  if(changed||marketChanged) document.getElementById('q').value='';
   closeMenu();
   C.closeDrawer(false);
   C.rerender(true);
-  if(changed){
+  if(changed||marketChanged){
     window.scrollTo(0,0);
-    (current==='apercu'?document.querySelector('#content h1'):document.getElementById('viewTitle'))?.focus({preventScroll:true});
+    (['apercu','market'].includes(current)?document.querySelector('#content h1'):document.getElementById('viewTitle'))?.focus({preventScroll:true});
   }
   if(recordId && (C.loaded||demo)) C.modules[current]?.openRecord?.(recordId);
   else if(recordChanged&&!changed && next==='commandes') document.querySelector('.order-list-shell h2')?.focus({preventScroll:true});
@@ -471,11 +514,11 @@ drawer.addEventListener('keydown',e=>{
   if(e.shiftKey && document.activeElement===first){e.preventDefault();last.focus();}
   else if(!e.shiftKey && document.activeElement===last){e.preventDefault();first.focus();}
 });
-C.fieldInput = function(f, val){
+C.fieldInput = function(f, val, allowed){
   const id='fld_'+f.k;
   let input;
   if (f.type==='select'){ input=h('select',{id}, h('option',{value:''},'—'), f.options.map(([v,l])=>h('option',{value:v},l))); input.value=val??''; }
-  else if (f.type==='ref'){ input=h('select',{id}, h('option',{value:''},'—'), C.list(f.ref).map(r=>h('option',{value:r.id},C.titleOf(f.ref,r)))); input.value=val??''; }
+  else if (f.type==='ref'){ input=h('select',{id}, h('option',{value:''},'—'), C.list(f.ref).filter(r=>!allowed||allowed(r)).map(r=>h('option',{value:r.id},C.titleOf(f.ref,r)))); input.value=val??''; }
   else if (f.type==='textarea'){ input=h('textarea',{id}); input.value=val??''; }
   else { input=h('input',{id,type:f.type==='number'?'number':f.type==='date'?'date':'text',step:f.type==='number'?'any':null}); input.value=val??''; }
   if(f.req) input.setAttribute('aria-required','true');
@@ -486,7 +529,7 @@ C.readForm = function(fields){ const out={}; fields.forEach(f=>{ const el=docume
 const formGroups={
   orders:[
     ['Identification',['ref','date','platform','status']],
-    ['Article et prix',['productId','qty','price','buy','shipCost']],
+    ['Article et prix',['productId','listingId','qty','price','buy','shipCost']],
     ['Livraison',['country','customer','carrier','tracking','shippedAt','deliveredAt','notes']]
   ],
   artisans:[
@@ -500,15 +543,15 @@ const formGroups={
     ['Critères et observations',['mfProof','demand','notes']]
   ],
   listings:[
-    ['Canal et conditions',['productId','platform','status','lang','price','url']],
+    ['Canal et conditions',['productId','platform','status','lang','price','url','externalId']],
     ['Contenu de l’annonce',['title','description','keywords']]
   ]
 };
 C.openForm = function(col, rec, opts={}){
   const schema=C.schemas[col];
-  rec=rec||{};
+  rec=rec||opts.seed||{};
   const defaults=opts.defaults||{};
-  const field=f=>C.fieldInput(f,rec[f.k]??defaults[f.k]??(f.type==='date'&&f.k==='date'?C.today():''));
+  const field=f=>C.fieldInput(f,rec[f.k]??defaults[f.k]??(f.type==='date'&&f.k==='date'?C.today():''),opts.recordFilter?.[f.k]);
   const groups=formGroups[col];
   const form=h('form',{id:'recordForm',class:'record-form',novalidate:true},
     groups?groups.map(([title,keys])=>h('fieldset',{class:'form-group'},h('legend',null,title),
@@ -526,10 +569,15 @@ C.openForm = function(col, rec, opts={}){
     delete data.id;
     const missing=schema.fields.find(f=>f.req&&!String(data[f.k]??'').trim());
     const outOfRange=col==='orders'&&data.qty!==''&&(!Number.isInteger(data.qty)||data.qty<1);
-    if(missing||outOfRange){
-      const input=document.getElementById('fld_'+(missing?.k||'qty'));
+    const selectedListing=col==='orders'&&data.listingId?C.find('listings',data.listingId):null;
+    if(selectedListing){ data.platform ||= selectedListing.platform; data.productId ||= selectedListing.productId; }
+    const mismatch=col==='orders'&&data.listingId&&(!selectedListing||data.platform!==selectedListing.platform||data.productId!==selectedListing.productId);
+    const contextError=opts.submitCheck?.(data);
+    if(contextError){ message.textContent=contextError; C.toast(contextError); return; }
+    if(missing||outOfRange||mismatch){
+      const input=document.getElementById('fld_'+(missing?.k||(mismatch?'listingId':'qty')));
       input.setAttribute('aria-invalid','true');input.focus();
-      const error=missing?'Champ requis : '+missing.label:'La quantité doit être un entier positif.';
+      const error=missing?'Champ requis : '+missing.label:mismatch?'L’annonce doit correspondre au produit et à la plateforme.':'La quantité doit être un entier positif.';
       message.textContent=error;C.toast(error);
       return;
     }
@@ -604,6 +652,7 @@ function searchResults(){
   const terms=C.normalize(raw).split(/\s+/).filter(Boolean);
   const match=text=>terms.every(t=>C.normalize(text).includes(t));
   const pages=Object.entries(titles).filter(([key,label])=>match(label+' '+(descriptions[key]||''))).map(([key,label])=>[key,'',label,'Écran']);
+  if(raw) pages.unshift(...C.PLATFORMS.filter(([,label])=>match(label)).map(([key,label])=>['market',key,label,'Plateforme']));
   const records=raw?recordSources.flatMap(([col,key,type,fields])=>C.list(col).filter(r=>match(fields(r).join(' '))).slice(0,4).map(r=>[key,r.id,C.titleOf(col,r),type])):[];
   const hits=[...records,...pages].slice(0,12);
   results.replaceChildren(...hits.map(([view,id,label,type])=>

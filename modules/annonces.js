@@ -151,7 +151,7 @@
   };
 
   /* ---------- Rendu ---------- */
-  C.register('annonces', { openRecord(id){const item=C.find('listings',id);if(item)openListing(item);}, newFor:newListing, render(root){
+  C.register('annonces', { openRecord(id){const item=C.find('listings',id);if(item)openListing(item);}, newFor:newListing, edit:openListing, render(root){
     const q = C.query();
     const listings = C.list('listings');
     const products = C.list('products');

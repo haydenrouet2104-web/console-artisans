@@ -4,10 +4,10 @@ Console statique en français. La démo publiée sur GitHub Pages ouvre directem
 
 ## Lancement local
 
-Depuis ce dossier, lancez :
+Depuis le dossier qui contient `index.html` (`console/` dans le ZIP, la racine du dépôt sur GitHub), lancez :
 
 ```sh
-python3 -m http.server 8000 --bind 127.0.0.1 --directory console
+python3 -m http.server 8000 --bind 127.0.0.1
 ```
 
 Ouvrez http://127.0.0.1:8000/ pour une session vide, ou http://127.0.0.1:8000/?demo=1 pour la démo. Aucun build ni paquet à installer.

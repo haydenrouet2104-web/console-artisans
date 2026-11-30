@@ -115,7 +115,7 @@
   }
 
   async function propose(t){
-    if (!C.caps.sample || ui.aiOff || ui.ai.busy) return;
+    if (C.isDemo() || !C.caps.sample || ui.aiOff || ui.ai.busy) return;
     ui.ai = {tid:t.id, busy:true, text:''};
     C.rerender();
     try {
@@ -183,7 +183,7 @@
       h('button',{class:'btn sm',disabled:t.status==='ouvert',onclick:()=>setStatus(t,'ouvert')},'Rouvrir')));
 
     // Claude
-    if (C.caps.sample && !ui.aiOff){
+    if (!C.isDemo() && C.caps.sample && !ui.aiOff){
       const mine = ui.ai.tid===t.id;
       const aiBox = h('div',{class:'card',style:'display:flex;flex-direction:column;gap:8px;border-color:color-mix(in srgb,var(--accent) 35%,var(--line))'});
       aiBox.append(h('div',{class:'row between'}, h('h3',{style:'margin:0'},'Réponse proposée'),
@@ -224,7 +224,7 @@
     return wrap;
   }
 
-  C.register('sav', { render(root){
+  C.register('sav', { openRecord(id){const ticket=C.find('tickets',id);if(ticket && ui.sel!==id){ui.sel=id;ui.draft='';ui.focus=null;C.rerender();}}, render(root){
     const all = C.list('tickets');
     const q = C.query();
     const newTicket = () => C.openForm('tickets', null, {defaults:{status:'ouvert', priority:'normale'}, onSaved:id=>{ ui.sel=id; ui.draft=''; C.rerender(); }});
@@ -235,7 +235,7 @@
     filter.value = ui.status;
     const openCount = all.filter(t=>t.status!=='resolu').length;
     root.append(h('div',{class:'row between'},
-      h('div',{class:'row'}, h('button',{class:'btn primary',onclick:newTicket},'Nouveau ticket'), filter),
+      h('div',{class:'row'}, C.scopeSearch('Rechercher un ticket','Objet, client…'), filter), C.button('Nouveau ticket',newTicket,{kind:'primary',icon:'plus'}),
       h('span',{class:'small muted num'}, `${openCount} ticket(s) non résolu(s) · ${all.filter(t=>t.status==='ouvert').length} ouvert(s)`)));
 
     if (!all.length){

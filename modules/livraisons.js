@@ -1,6 +1,7 @@
 (function(){
   const C = window.C, h = C.h;
-  const ui = { photoOrder: '', quick: { orderId: '', carrier: 'colissimo', tracking: '' } };
+  const ui = { view:'transmise', photoOrder: '', quick: { orderId: '', carrier: 'colissimo', tracking: '' } };
+  const canUpload=()=>!C.isDemo()&&!!C.caps.assets;
   const TRANSIT_ALERT_DAYS = 7;
 
   const productOf = o => C.find('products', o.productId);
@@ -10,7 +11,7 @@
 
   function trackingLink(o){
     if (!o.tracking) return h('span', {class:'muted small'}, 'Pas de n° de suivi');
-    const url = C.trackingUrl(o.carrier, o.tracking);
+    const url = C.isDemo()?null:C.trackingUrl(o.carrier, o.tracking);
     return url ? h('a', {href:url, class:'mono', title:'Ouvre la page du transporteur', onclick: e => e.stopPropagation()}, o.tracking) : h('span', {class:'mono'}, o.tracking);
   }
 
@@ -25,11 +26,12 @@
       await C.patch('orders', o.id, partial);
       C.log(`Commande ${o.ref || o.id} : ${C.label(C.STATUS.orders, status)}`, 'orders');
       C.toast('Statut : ' + C.label(C.STATUS.orders, status));
-    } catch(e){}
+      return true;
+    } catch(e){ return false; }
   }
 
   async function addPhotos(orderId, files, btn){
-    if (!C.caps.assets || !files || !files.length) return;
+    if (!canUpload() || !files || !files.length) return;
     const label = btn ? btn.textContent : '';
     if (btn){ btn.disabled = true; btn.textContent = 'Envoi…'; }
     try {
@@ -48,7 +50,7 @@
   function photoButton(orderId, opts){
     opts = opts || {};
     const label = opts.label || "Ajouter des photos d'envoi";
-    if (!C.caps.assets){
+    if (!canUpload()){
       return h('button', {class:'btn sm', disabled:true, title:"Stockage de photos indisponible : ouvre la console depuis claude.ai."}, label);
     }
     const input = h('input', {type:'file', accept:'image/*', multiple:true, style:'display:none', onclick: e => e.stopPropagation()});
@@ -102,8 +104,8 @@
     const save = h('button', {class:'btn primary', onclick: async () => {
       if (!num.value.trim()){ C.toast('Saisis le numéro de suivi'); return; }
       save.disabled = true;
-      await setStatus(o, 'expediee', {carrier:carrier.value, tracking:num.value.trim(), shippedAt:date.value || C.today()});
-      C.closeDrawer();
+      if(await setStatus(o, 'expediee', {carrier:carrier.value, tracking:num.value.trim(), shippedAt:date.value || C.today()})) C.closeDrawer();
+      else save.disabled=false;
     }}, 'Marquer expédiée');
     C.openDrawer('Expédition · ' + (o.ref || ''), [
       h('div', {class:'small muted'}, productName(o) + ' · ' + (o.country || 'pays inconnu')),
@@ -133,25 +135,18 @@
     if (kind === 'incident') meta.push(C.pill('orders', o.status));
 
     const next = {
-      recue: h('button', {class:'btn sm primary', onclick: e => { e.stopPropagation(); setStatus(o, 'transmise'); }}, "Transmise à l'artisan"),
+      recue: h('button', {class:'btn sm primary', onclick: e => { e.stopPropagation(); C.go('commandes',o.id); }}, 'Préparer la transmission'),
       transmise: h('button', {class:'btn sm primary', onclick: e => { e.stopPropagation(); openShipForm(o); }}, "Saisir l'expédition"),
       expediee: h('button', {class:'btn sm primary', onclick: e => { e.stopPropagation(); setStatus(o, 'livree'); }}, 'Marquer livrée'),
       incident: h('button', {class:'btn sm', onclick: e => { e.stopPropagation(); C.go('sav'); }}, 'Voir le SAV')
     }[kind];
 
     return h('div', {class:'card', style:'padding:12px;display:flex;flex-direction:column;gap:6px;cursor:pointer', onclick: () => openOrder(o)},
-      h('div', {class:'row between', style:'gap:6px'}, h('b', {class:'mono'}, o.ref || '—'), alert),
+      h('div', {class:'row between', style:'gap:6px'}, C.link(o.ref||'Commande','commandes',o.id,'partner-title mono'), alert),
       h('div', {style:'font-weight:600;overflow-wrap:anywhere'}, productName(o)),
       h('div', {class:'small muted'}, [o.country || 'Pays ?', o.carrier ? C.label(C.CARRIERS, o.carrier) : 'Transporteur ?', plural(n, 'photo')].join(' · ')),
       meta,
       h('div', {class:'row', style:'gap:6px;margin-top:2px'}, next, photoButton(o.id, {label:'Photos'})));
-  }
-
-  function column(title, hint, items, kind, lateIds){
-    return h('div', {style:'flex:1 1 calc((700px - 100%) * 999);min-width:0;display:flex;flex-direction:column;gap:8px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r);padding:10px'},
-      h('div', {class:'row between'}, h('b', null, title), h('span', {class:'pill muted num'}, String(items.length))),
-      h('div', {class:'small muted'}, hint),
-      items.length ? items.map(o => card(o, kind, lateIds)) : h('div', {class:'small muted', style:'padding:8px 0'}, 'Rien ici.'));
   }
 
   /* ---------- Sections ---------- */
@@ -179,7 +174,7 @@
     sel.value = ui.photoOrder;
     return C.section("Ajouter des photos d'envoi", null,
       h('p', {class:'small muted', style:'margin:0 0 10px'}, "Photos du colis envoyées par l'artisan (emballage, étiquette, contenu). Elles restent attachées à la commande."),
-      C.caps.assets
+      canUpload()
         ? h('div', {class:'row'}, sel, photoButton(null, {primary:true, getId: () => ui.photoOrder}))
         : h('div', {class:'banner warn'}, h('div', null, h('b', null, 'Stockage de photos indisponible. '), "Ouvre la console depuis claude.ai pour envoyer des photos."),
             h('div', {style:'flex:1'}), h('button', {class:'btn sm', disabled:true}, "Ajouter des photos d'envoi")));
@@ -214,40 +209,37 @@
         h('span', {class:'small muted'}, "Passe la commande en « Expédiée » avec la date d'aujourd'hui."), go));
   }
 
-  C.register('livraisons', {
+  C.register('livraisons',{
+    openRecord(id){const order=C.find('orders',id);if(order)openOrder(order);},
     render(root){
-      const all = C.list('orders');
-      if (!all.length){
-        root.append(h('div', {class:'grid'},
-          C.empty('Aucune commande à suivre',
-            "Ce tableau suit chaque colis de l'artisan jusqu'au client, avec les photos d'envoi. Ajoute une commande pour commencer.",
-            'Ajouter une commande', () => C.openForm('orders')),
-          h('div', {class:'row', style:'justify-content:center'}, h('button', {class:'btn ghost', onclick: () => C.setDemo(true)}, 'Voir avec des exemples'))));
+      const all=C.list('orders');
+      if(!all.length){
+        root.append(C.empty('Aucune expédition à suivre','Les commandes reçues apparaissent ici avant leur envoi par l’atelier.','Ouvrir les commandes',()=>C.go('commandes')));
         return;
       }
-      const q = C.query();
-      const orders = all.filter(o => !q || C.match(o, q) || C.match(productOf(o) || {}, q));
-      const lateIds = new Set(C.lateOrders().map(o => o.id));
-      const by = s => orders.filter(o => s.includes(o.status));
-      const transit = by(['expediee']).slice().sort((a, b) => String(a.shippedAt || '').localeCompare(String(b.shippedAt || '')));
-      const stale = transit.filter(o => o.shippedAt && C.daysSince(o.shippedAt) > TRANSIT_ALERT_DAYS).length;
-
-      root.append(h('div', {class:'grid g4'},
-        C.kpi('À transmettre', String(by(['recue']).length), 'commandes reçues', by(['recue']).length ? 'info' : null),
-        C.kpi("Chez l'artisan", String(by(['transmise']).length), lateIds.size ? lateIds.size + ' en retard' : 'aucun retard', lateIds.size ? 'bad' : null),
-        C.kpi('En transit', String(transit.length), stale ? stale + ' depuis + de ' + TRANSIT_ALERT_DAYS + ' jours' : 'délais normaux', stale ? 'warn' : null),
-        C.kpi('Incidents', String(by(['litige', 'retour']).length), 'litiges et retours', by(['litige', 'retour']).length ? 'bad' : null)));
-
-      root.append(h('div', {style:'display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start'},
-        column('À transmettre', 'Commandes reçues à envoyer à l’artisan.', by(['recue']), 'recue', lateIds),
-        column("Chez l'artisan", 'En préparation. Alerte si le délai de l’artisan est dépassé.', by(['transmise']), 'transmise', lateIds),
-        column('En transit', 'Alerte au-delà de ' + TRANSIT_ALERT_DAYS + ' jours après expédition.', transit, 'expediee', lateIds),
-        column('Incidents', 'Litiges et retours en cours.', by(['litige', 'retour']), 'incident', lateIds)));
-
-      root.append(h('div', {class:'grid g2'}, quickTracking(all), uploadSection(all)));
-      root.append(recentPhotos(orders));
-      root.append(h('div', {class:'banner'}, h('div', {class:'small'},
-        h('b', null, 'Suivi des colis : '), "le numéro de suivi ouvre la page du transporteur dans un nouvel onglet. Aucune API transporteur n'est branchée : les statuts se mettent à jour à la main.")));
+      const q=C.query();
+      const orders=all.filter(o=>!q||C.match(o,q)||C.match(productOf(o)||{},q));
+      const late=new Set(C.lateOrders().map(o=>o.id));
+      const groups=[
+        ['recue','À transmettre',orders.filter(o=>o.status==='recue')],
+        ['transmise','Préparation',orders.filter(o=>o.status==='transmise')],
+        ['expediee','En transit',orders.filter(o=>o.status==='expediee').sort((a,b)=>String(a.shippedAt||'').localeCompare(String(b.shippedAt||'')))],
+        ['incident','Incidents',orders.filter(o=>['litige','retour'].includes(o.status))],
+        ['photos','Preuves d’envoi',orders.filter(o=>photosOf(o).length)]
+      ];
+      const [key,title,rows]=groups.find(x=>x[0]===ui.view)||groups[0];
+      const tabs=C.segment(groups.map(([key,name,rows])=>[key,name,rows.length]),ui.view,key=>{ui.view=key;C.rerender();},'Vues des expéditions');
+      root.append(h('div',{class:'toolbar'},tabs,C.scopeSearch('Rechercher une expédition','Commande, suivi, produit…')));
+      if(key==='photos'){
+        root.append(h('div',{class:'grid g2'},recentPhotos(orders),uploadSection(all)));
+      }else{
+        root.append(h('div',{class:'performance-grid'},
+          C.panel(title,rows.length+' commande'+(rows.length===1?'':'s'),null,rows.length?
+            h('div',{class:'shipment-list'},rows.map(o=>card(o,key,late))):
+            C.empty('Aucune expédition dans cette vue','Changez d’étape ou ajustez la recherche.')),
+          quickTracking(all)));
+      }
+      root.append(h('p',{class:'small muted'},'Le transporteur assure le suivi externe. Les statuts de la console sont mis à jour manuellement.'));
     }
   });
 })();

@@ -71,7 +71,7 @@
 
   function aiBlock(initLang){
     const unavailable = () => h('p',{class:'small muted',style:'margin:0'},'IA indisponible ici.');
-    if (!C.caps.sample) return unavailable();
+    if (C.isDemo() || !C.caps.sample) return unavailable();
 
     const wrap = h('div',{class:'card',style:'display:flex;flex-direction:column;gap:10px'});
     const langSel = h('select',{id:'ai_lang'}, LANGS.map(([v,l])=>h('option',{value:v},l)));
@@ -143,15 +143,15 @@
   };
 
   const openListing = l => C.openForm('listings', l, {extra:extraFor()});
-  const newListing = (p, platform) => {
+  const newListing = (p, platform, onSaved) => {
     const defaults = p
       ? {productId:p.id, platform:platform||p.platform||'ebay_fr', price:p.salePrice, status:'brouillon', lang:'fr'}
       : {platform:platform||'ebay_fr', status:'brouillon', lang:'fr'};
-    C.openForm('listings', null, {extra:extraFor(defaults), defaults});
+    C.openForm('listings', null, {extra:extraFor(defaults), defaults, onSaved});
   };
 
   /* ---------- Rendu ---------- */
-  C.register('annonces', { render(root){
+  C.register('annonces', { openRecord(id){const item=C.find('listings',id);if(item)openListing(item);}, newFor:newListing, render(root){
     const q = C.query();
     const listings = C.list('listings');
     const products = C.list('products');
@@ -185,8 +185,13 @@
       });
       matrix = h('div',{class:'tablewrap'}, h('table',{class:'t'}, h('thead',null,head), tb));
     }
-    root.append(C.section('Couverture par plateforme', [h('button',{class:'btn primary',onclick:()=>newListing(null)},'Nouvelle annonce')],
-      h('p',{class:'small muted',style:'margin:0 0 10px'},'Produits validés, publiés ou en pause. « + » crée une annonce brouillon.'), matrix));
+    const views=C.segment([['list','Liste des annonces'],['matrix','Couverture par canal']],ui.view||'list',key=>{ui.view=key;C.rerender();},'Vues des annonces');
+    const create=C.button('Nouvelle annonce',()=>newListing(null),{kind:'primary',icon:'plus'});
+    root.append(h('div',{class:'toolbar'},views,create));
+    if(ui.view==='matrix'){
+      root.append(C.panel('Couverture par plateforme','Produits validés, publiés ou en pause. Le bouton + crée un brouillon.',null,h('div',{class:'panel-pad'},matrix)));
+      return;
+    }
 
     // Liste filtrable
     const rows = listings.filter(l =>
@@ -207,10 +212,10 @@
     const listBody = C.table(rows, cols, openListing) || (listings.length
       ? C.empty('Aucune annonce ne correspond', 'Change les filtres ou la recherche.', (ui.platform||ui.status)?'Effacer les filtres':null, ()=>{ ui.platform=''; ui.status=''; C.rerender(); })
       : C.empty('Aucune annonce', 'Crée une première annonce depuis la matrice ou avec le bouton ci-dessous.', 'Nouvelle annonce', ()=>newListing(null)));
-    root.append(C.section('Annonces', null,
-      h('div',{class:'row',style:'margin-bottom:12px'},
+    root.append(C.panel('Annonces par marketplace',rows.length+' résultat(s)',null,
+      h('div',{class:'toolbar inset'},C.scopeSearch('Rechercher une annonce','Titre ou référence…'),
         C.filterBar(ui, [{k:'platform',label:'Toutes plateformes',options:platOpts},{k:'status',label:'Tous les statuts',options:C.STATUS.listings.map(x=>[x[0],x[1]])}]),
         h('span',{class:'small muted'}, rows.length+' annonce'+(rows.length>1?'s':''))),
-      listBody));
+      h('div',{class:'panel-pad'},listBody)));
   }});
 })();

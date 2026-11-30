@@ -18,7 +18,7 @@
       ['Photos d’envoi', ...cap(!!C.caps.assets, 'Les photos des artisans sont stockées avec la console.', 'Réservé aux éditeurs de la console.')],
       ['IA Claude (annonces, SAV)', ...cap(!!C.caps.sample, 'Rédaction d’annonces et de réponses SAV, validées par toi.', 'Disponible sur claude.ai.')],
       ['Gmail (lecture)', ...cap(!!C.caps.mcp, 'Recherche et lecture des mails, création de tickets SAV.', 'Connecte Gmail à ton compte claude.ai.')],
-      ['Export CSV', ...cap(!!C.caps.downloads, 'Export des commandes, produits et artisans.', 'Disponible sur claude.ai.')],
+      ['Export CSV','good','Disponible','Téléchargement des commandes, produits et artisans depuis cette console.'],
       ['Suivi transporteurs', 'info', 'Liens directs', 'Colissimo, Mondial Relay, Chronopost, DHL, UPS, FedEx : le numéro ouvre la page de suivi.'],
       ['eBay (API vendeur)', 'muted', 'À brancher', 'Nécessite le compte eBay pro et un accès développeur eBay. En attendant : saisie des commandes ici.'],
       ['Amazon (SP-API)', 'muted', 'À brancher', 'Nécessite un compte Seller Central professionnel validé.'],
@@ -54,6 +54,7 @@
     root.append(C.section('Comptes et accès', [
       h('button',{class:'btn sm',onclick:()=>C.exportCSV('comptes', rows, [{t:'Plateforme',csv:a=>a.platform},{t:'Statut',csv:a=>a.status},{t:'Identifiant',csv:a=>a.login},{t:'Titulaire',csv:a=>a.holder},{t:'Coffre',csv:a=>a.vault},{t:'2FA',csv:a=>a.twofa},{t:'Lien',csv:a=>a.url}])}, 'Exporter CSV'),
       h('button',{class:'btn sm primary',onclick:()=>C.openForm('accounts', null, {defaults:{status:'a_creer',twofa:'non'}})},'Ajouter un compte')],
+      h('div',{class:'row',style:'margin-bottom:9px'},C.scopeSearch('Rechercher un compte','Plateforme ou titulaire…')),
       table || C.empty('Aucun compte enregistré','Ajoute les plateformes au fur et à mesure de leur création. Utilise les raccourcis ci-dessous.')));
 
     const existing = new Set(C.list('accounts').map(a=>(a.platform||'').toLowerCase()));

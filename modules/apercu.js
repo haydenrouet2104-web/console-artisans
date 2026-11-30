@@ -1,186 +1,188 @@
 (function(){
-  "use strict";
-  const C = window.C, h = C.h;
-  const NS = 'http://www.w3.org/2000/svg';
+  'use strict';
+  const C=window.C, h=C.h;
+  const home={filter:'all',expanded:false};
+  const performance={days:30};
+  const shortMoney=new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR',maximumFractionDigits:0});
+  const dateLabel=new Intl.DateTimeFormat('fr-FR',{weekday:'long',day:'numeric',month:'long'});
+  const money=(value)=>shortMoney.format(value);
+  const product=o=>C.find('products',o.productId);
+  const artisan=o=>C.find('artisans',product(o)?.artisanId);
+  const eligibleOrders=()=>C.list('orders').filter(o=>C.REVENUE_ORDER.includes(o.status));
+  const revenue=o=>C.num(o.price)*(C.num(o.qty)||1);
+  const total=rows=>rows.reduce((n,o)=>n+revenue(o),0);
+  const estimate=rows=>rows.reduce((n,o)=>n+C.calc.order(o).net,0);
 
-  function s(tag, attrs, text){
-    const el = document.createElementNS(NS, tag);
-    if (attrs) for (const [k,v] of Object.entries(attrs)) if (v!=null) el.setAttribute(k, String(v));
-    if (text!=null) el.textContent = String(text);
-    return el;
-  }
-  const isoDay = d => d.toISOString().slice(0,10);
-  const dayKey = v => { if (!v) return ''; const x = new Date(v); return isNaN(x) ? '' : isoDay(x); };
-  const revenueOf = o => C.num(o.price) * (C.num(o.qty) || 1);
-
-  function niceStep(max){
-    const raw = max / 3, p = Math.pow(10, Math.floor(Math.log10(raw)));
-    const n = raw / p;
-    return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
-  }
-
-  function bar(ratio, color){
-    const w = Math.max(0, Math.min(1, ratio || 0)) * 100;
-    return h('div',{style:'height:8px;border-radius:999px;background:var(--surface-2);overflow:hidden'},
-      h('div',{style:`height:100%;width:${w.toFixed(1)}%;background:${color||'var(--accent)'};border-radius:999px`}));
-  }
-
-  /* ---------- Graphique CA / jour (30 jours) ---------- */
-  function chart30(orders){
-    const days = [], now = new Date();
-    for (let i = 29; i >= 0; i--) days.push(isoDay(new Date(now.getTime() - i*86400000)));
-    const byDay = Object.fromEntries(days.map(d => [d, 0]));
-    orders.forEach(o => { const k = dayKey(o.date); if (k in byDay) byDay[k] += revenueOf(o); });
-    const vals = days.map(d => byDay[d]);
-    const total = vals.reduce((a,b) => a+b, 0);
-    if (!total) return h('div',{class:'empty'}, h('b',null,'Aucune vente sur 30 jours'), h('p',null,'Le graphique se remplira dès la première commande enregistrée.'));
-
-    const W = 640, H = 220, mL = 52, mR = 10, mT = 12, mB = 28;
-    const pw = W - mL - mR, ph = H - mT - mB;
-    const step = niceStep(Math.max(...vals)), top = step * 3;
-    const svg = s('svg',{viewBox:`0 0 ${W} ${H}`, width:'100%', role:'img', 'aria-label':'Chiffre d’affaires par jour sur 30 jours', style:'display:block;max-width:100%;height:auto'});
-    for (let i = 0; i <= 3; i++){
-      const v = step * i, y = mT + ph - (v / top) * ph;
-      svg.append(s('line',{x1:mL, x2:W-mR, y1:y, y2:y, stroke:'var(--line)', 'stroke-width':1}));
-      svg.append(s('text',{x:mL-6, y:y+4, 'text-anchor':'end', 'font-size':11, fill:'var(--fg-3)'}, Math.round(v).toLocaleString('fr-FR')+' €'));
+  function priorityItems(){
+    const rows=[];
+    const late=new Set(C.lateOrders().map(o=>o.id));
+    for(const o of C.list('orders')){
+      const common={id:o.id,view:'commandes',group:'ventes',meta:[o.ref,artisan(o)?.name].filter(Boolean).join(' · '),icon:'orders'};
+      if(late.has(o.id)) rows.push({...common,title:o.status==='recue'?'Transmettre la commande en retard':'Relancer l’artisan pour l’expédition',rank:0,tone:'bad',tag:'En retard',icon:'alert'});
+      else if(o.status==='recue') rows.push({...common,title:'Préparer la transmission à l’artisan',rank:2,tone:'warn',tag:'À transmettre'});
+      else if(o.status==='expediee' && !o.tracking) rows.push({...common,title:'Compléter le numéro de suivi',rank:3,tone:'warn',tag:'Suivi manquant',icon:'truck'});
+      else if(o.status==='expediee' && o.shippedAt && C.daysSince(o.shippedAt)>7) rows.push({...common,title:'Vérifier ce colis en transit',rank:2,tone:'warn',tag:'Transit long',icon:'truck'});
+      else if(['litige','retour'].includes(o.status)) rows.push({...common,title:'Suivre le dossier de la commande',rank:3,tone:'warn',tag:C.label(C.STATUS.orders,o.status),icon:'message'});
     }
-    const slot = pw / days.length, bw = Math.max(2, slot * 0.68);
-    days.forEach((d, i) => {
-      const v = vals[i], x = mL + i*slot + (slot-bw)/2;
-      if (v > 0){
-        const bh = Math.max(1, (v/top) * ph);
-        const r = s('rect',{x, y:mT+ph-bh, width:bw, height:bh, rx:2, fill:'var(--accent)'});
-        r.append(s('title',null, `${C.date(d)} : ${C.eur(v)}`));
-        svg.append(r);
-      }
-      if ((29 - i) % 7 === 0) svg.append(s('text',{x:x+bw/2, y:H-8, 'text-anchor':'middle', 'font-size':11, fill:'var(--fg-3)'}, C.date(d)));
-    });
-    svg.append(s('line',{x1:mL, x2:W-mR, y1:mT+ph, y2:mT+ph, stroke:'var(--line-2)', 'stroke-width':1}));
-    return h('div',null, svg, h('div',{class:'small muted', style:'margin-top:6px'}, `Total 30 jours : ${C.eur(total)}`));
+    for(const t of C.list('tickets')){
+      if(t.status!=='ouvert') continue;
+      rows.push({id:t.id,view:'sav',group:'ventes',title:t.subject||'Ticket ouvert',meta:C.find('orders',t.orderId)?.ref||'Service après-vente',icon:'message',rank:t.priority==='haute'?1:3,tone:t.priority==='haute'?'bad':'warn',tag:t.priority==='haute'?'Priorité haute':'SAV'});
+    }
+    for(const a of C.list('artisans')){
+      if(!a.nextDate || a.nextDate>C.today() || a.stage==='refuse') continue;
+      rows.push({id:a.id,view:'artisans',group:'catalogue',title:a.nextAction||'Reprendre contact',meta:a.name+' · '+C.date(a.nextDate),icon:'people',rank:3,tone:'warn',tag:'Relance'});
+    }
+    for(const p of C.list('products')){
+      if(p.status!=='a_valider') continue;
+      rows.push({id:p.id,view:'produits',group:'catalogue',title:'Valider '+p.name,meta:'Marge estimée '+C.pct(C.calc.product(p).margin),icon:'box',rank:4,tone:'info',tag:'À valider'});
+    }
+    for(const t of C.list('tasks')){
+      if(t.status==='fait' || !t.due || t.due>C.today()) continue;
+      rows.push({view:'lancement',group:'catalogue',title:t.title,meta:'Échéance · '+C.date(t.due),icon:'calendar',rank:4,tone:'info',tag:'Tâche'});
+    }
+    return rows.sort((a,b)=>a.rank-b.rank);
   }
-
-  /* ---------- À traiter maintenant ---------- */
-  function todo(){
-    const items = [], today = C.today();
-    C.lateOrders().forEach(o => items.push({p:0, tone:'bad', go:'commandes', t:`Commande ${o.ref||'sans réf.'} en retard`, s:`${C.daysSince(o.date)} j depuis la commande`}));
-    C.list('tickets').filter(t => t.status==='ouvert').forEach(t => items.push({p:1, tone:'bad', go:'sav', t:`SAV : ${t.subject||'sans objet'}`, s: t.priority==='haute' ? 'Priorité haute' : 'Ticket ouvert'}));
-    C.list('orders').filter(o => o.status==='litige' || o.status==='retour').forEach(o => items.push({p:2, tone:'warn', go:'commandes', t:`Commande ${o.ref||'sans réf.'} : ${C.label(C.STATUS.orders, o.status)}`, s:C.eur(revenueOf(o))}));
-    C.list('artisans').filter(a => a.nextDate && a.nextDate <= today && a.stage!=='refuse').forEach(a => items.push({p:3, tone:'brass', go:'artisans', t:`${a.name} : ${a.nextAction||'action prévue'}`, s: a.nextDate===today ? "Aujourd'hui" : `Prévu le ${C.date(a.nextDate)}`}));
-    C.list('products').filter(p => p.status==='a_valider').forEach(p => items.push({p:4, tone:'info', go:'produits', t:`Produit à valider : ${p.name||'sans nom'}`, s:`Score ${C.calc.score(p)} / 100`}));
-    items.sort((a,b) => a.p - b.p);
-    if (!items.length) return h('div',{class:'banner', style:'background:var(--good-soft);border-color:transparent'}, h('div',null, h('b',{style:'color:var(--good)'},'Rien d’urgent. '), 'Tout est à jour.'));
-    const shown = items.slice(0, 10);
-    const list = h('div',{style:'display:flex;flex-direction:column;gap:6px'},
-      shown.map(it => h('button',{class:'btn', style:'justify-content:flex-start;white-space:normal;text-align:left;width:100%;font-weight:500', onclick:() => C.go(it.go)},
-        h('span',{style:`width:8px;height:8px;border-radius:50%;flex:none;background:var(--${it.tone})`}),
-        h('span',{style:'flex:1;min-width:0'}, it.t),
-        h('span',{class:'small muted'}, it.s))));
-    return h('div',null, list, items.length > shown.length ? h('div',{class:'small muted', style:'margin-top:6px'}, `+ ${items.length - shown.length} autre(s)`) : null);
+  function paintQueue(items, host){
+    const filtered=items.filter(x=>home.filter==='all'||x.group===home.filter);
+    host.replaceChildren(C.segment([['all','Tout',items.length],['ventes','Ventes',items.filter(x=>x.group==='ventes').length],['catalogue','Partenaires et catalogue',items.filter(x=>x.group==='catalogue').length]],home.filter,
+      key=>{home.filter=key;home.expanded=false; paintQueue(items,host); host.querySelector('[aria-pressed=true]')?.focus();},'Filtrer les priorités'));
+    if(!filtered.length){
+      host.append(h('div',{class:'queue-foot muted small'},'Aucune action à traiter dans cette vue.'));
+      return;
+    }
+    const shown=home.expanded?filtered:filtered.slice(0,8);
+    host.append(h('ul',{class:'queue-list'},shown.map(x=>
+      h('li',{class:'queue-item'},C.link([
+        h('span',{class:'queue-symbol','data-tone':x.tone},C.icon(x.icon)),
+        h('span',{class:'queue-copy'},h('strong',null,x.title),h('small',null,x.meta)),
+        h('span',{class:'pill '+x.tone},x.tag),C.icon('chevron')
+      ],x.view,x.id)))));
+    if(filtered.length>8) host.append(h('div',{class:'queue-foot'},C.button(home.expanded?'Afficher moins':'Afficher les '+(filtered.length-8)+' autres',()=>{
+      home.expanded=!home.expanded;paintQueue(items,host);host.querySelector('.queue-foot .btn')?.focus();
+    },{kind:'ghost',small:true})));
   }
-
-  /* ---------- Entonnoir ---------- */
-  function funnel(){
-    const a = C.list('artisans'), t = C.settings().targets;
-    const rows = [
-      ['Contactés', a.filter(x => x.stage && x.stage!=='a_contacter').length, C.num(t.contacted)],
-      ['En discussion ou signés', a.filter(x => x.stage==='discussion' || x.stage==='signe').length, C.num(t.talks)],
-      ['Signés', a.filter(x => x.stage==='signe').length, C.num(t.signed)]
+  function queue(items){
+    const tools=h('div',{class:'queue-container'});
+    paintQueue(items,tools);
+    return C.panel('Priorités du jour',items.length?items.length+' actions à examiner':'Vous êtes à jour',null,tools);
+  }
+  function metrics(items){
+    const orders=C.list('orders'), month=C.today().slice(0,7);
+    const monthOrders=eligibleOrders().filter(o=>String(o.date||'').startsWith(month));
+    const amount=total(monthOrders), net=estimate(monthOrders);
+    const active=orders.filter(o=>C.ACTIVE_ORDER.includes(o.status)).length;
+    const partners=C.list('artisans').filter(a=>a.stage==='signe').length;
+    const stats=[
+      ['Commandes actives',active,items.filter(x=>x.tone==='bad').length+' priorités urgentes','commandes','orders',items.some(x=>x.tone==='bad')?'bad':null],
+      ['Ventes ce mois',money(amount),monthOrders.length+' commandes comptabilisées','performance','chart'],
+      ['Résultat estimé',money(net),amount?C.pct(net/amount)+' de marge':'Pas de vente ce mois','performance','chart'],
+      ['Partenaires signés',partners,C.list('artisans').length+' artisans dans le réseau','artisans','people']
     ];
-    return h('div',{style:'display:flex;flex-direction:column;gap:10px'},
-      rows.map(([l, n, goal]) => h('div',null,
-        h('div',{class:'row between small'}, h('span',null,l), h('span',{class:'num'}, `${n} / ${goal||'—'}`)),
-        bar(goal ? n/goal : 0, n >= goal && goal ? 'var(--good)' : 'var(--accent)'))),
-      h('button',{class:'btn sm ghost', style:'align-self:flex-start', onclick:() => C.go('artisans')}, 'Ouvrir les artisans'));
+    return h('div',{class:'overview-metrics'},stats.map(([label,value,meta,view,icon,tone])=>
+      C.link([h('span',{class:'metric-top'},label,C.icon(icon)),h('strong',{class:'metric-value'},value),h('span',{class:'metric-meta','data-tone':tone},meta)],view,null,'overview-metric')));
   }
-
-  /* ---------- CA par plateforme ---------- */
-  function byPlatform(orders){
-    const m = {};
-    orders.forEach(o => { const k = o.platform||'autre'; m[k] = (m[k]||0) + revenueOf(o); });
-    const rows = Object.entries(m).filter(([,v]) => v > 0).sort((a,b) => b[1]-a[1]);
-    if (!rows.length) return h('p',{class:'muted small', style:'margin:0'}, 'Aucun chiffre d’affaires enregistré.');
-    const max = rows[0][1], tot = rows.reduce((a,[,v]) => a+v, 0);
-    return h('div',{style:'display:flex;flex-direction:column;gap:10px'},
-      rows.map(([k, v]) => h('div',null,
-        h('div',{class:'row between small'}, h('span',null, C.label(C.PLATFORMS, k)), h('span',{class:'num'}, `${C.eur(v)} · ${C.pct(v/tot)}`)),
-        bar(v/max, 'var(--brass)'))),
-      h('div',{class:'small muted'}, 'Toutes les commandes facturées.'));
+  function pathways(){
+    const refs=C.list('products'), listings=C.list('listings');
+    const entries=[
+      ['Artisans',C.list('artisans').filter(a=>a.stage==='discussion').length+' en discussion','artisans','people'],
+      ['Références',refs.filter(p=>p.status==='publie').length+' publiées','produits','box'],
+      ['Annonces',listings.filter(l=>l.status==='en_ligne').length+' en ligne','annonces','tag']
+    ];
+    return C.panel('Développement du réseau',null,null,h('ul',{class:'route-list'},entries.map(([label,meta,view,icon])=>
+      h('li',null,C.link([h('span',{class:'route-symbol'},C.icon(icon)),h('strong',null,label),h('small',null,meta),C.icon('chevron')],view)))));
   }
-
-  /* ---------- Journal ---------- */
-  function journal(){
-    const j = C.list('journal').slice(0, 8);
-    if (!j.length) return h('p',{class:'muted small', style:'margin:0'}, 'Aucune activité pour l’instant.');
-    return h('div',{style:'display:flex;flex-direction:column'},
-      j.map(e => h('div',{class:'row', style:'gap:8px;padding:6px 0;border-bottom:1px solid var(--line);flex-wrap:nowrap;align-items:flex-start'},
-        h('span',{class:'small muted num', style:'flex:none;width:92px'}, C.dateTime(e.at||e.updatedAt)),
-        h('span',{style:'flex:1;min-width:0;overflow-wrap:anywhere'}, e.text||''),
-        e.tag ? h('span',{class:'pill muted', style:'flex:none'}, e.tag) : null)));
+  function activity(){
+    const rows=C.list('journal').slice(0,4);
+    return C.panel('Activité récente',null,C.link('Journal','fil',null,'btn sm ghost'),
+      rows.length?h('ul',{class:'activity-list'},rows.map(entry=>h('li',{class:'activity-item'},h('time',null,C.date(entry.at||entry.updatedAt)),h('span',null,entry.text)))):h('div',{class:'panel-pad small muted'},'Les nouvelles saisies apparaîtront ici.'));
   }
-
-  /* ---------- Accueil vide ---------- */
-  function welcome(){
-    return h('section',{class:'card', style:'padding:clamp(20px,4vw,36px);border-top:4px solid var(--accent)'},
-      h('div',{class:'eyebrow'}, 'Bienvenue'),
-      h('h2',{style:'font-size:clamp(24px,3vw,34px);line-height:1.12;margin:8px 0 10px;max-width:22ch'}, 'Votre atelier de distribution, au même endroit.'),
-      h('p',{class:'muted', style:'margin:0 0 22px;max-width:66ch'}, 'Suivez les ventes marketplace, transmettez chaque commande au bon artisan, puis gardez la main sur l’expédition et la marge. La console ne détient pas de stock.'),
-      h('div',{class:'grid g3', style:'margin-bottom:20px'},
-        [['01','Préparer le lancement','Plateformes, démarches et organisation de départ.','lancement','Consulter la checklist'],
-         ['02','Construire le réseau','Répertoriez les ateliers et planifiez les prises de contact.','artisans','Ouvrir le carnet artisans'],
-         ['03','Valider le catalogue','Documentez les références puis vérifiez leur rentabilité.','produits','Créer une fiche produit']]
-        .map(([n,t,d,k,l]) => h('div',{class:'card', style:'background:var(--surface-2);border-color:transparent'},
-          h('div',{class:'eyebrow'}, 'Étape '+n), h('h3',{style:'margin:6px 0'}, t), h('p',{class:'small muted', style:'margin:0 0 12px'}, d),
-          h('button',{class:'btn sm', onclick:() => C.go(k)}, l)))),
-      h('div',{class:'row'},
-        h('button',{class:'btn primary', onclick:() => C.go('lancement')}, 'Voir les prochaines étapes'),
-        h('button',{class:'btn ghost', onclick:() => C.setDemo(true)}, 'Explorer des exemples fictifs')));
+  function hero(){
+    const date=dateLabel.format(new Date());
+    const img=h('img',{class:'hero-art',src:'assets/atelier.jpg',alt:'',width:1000,height:600});
+    return h('section',{class:'hero'},img,h('div',{class:'hero-content'},
+      h('div',{class:'eyebrow'},C.icon('calendar'),date.charAt(0).toUpperCase()+date.slice(1)),
+      h('h1',{tabindex:'-1'},'Vue d’ensemble'),
+      h('p',null,'Les commandes, les relances et les chiffres à suivre aujourd’hui.'),
+      C.list('orders').length
+        ? C.link(['Gérer les commandes',C.icon('arrow')],'commandes',null,'btn')
+        : C.button('Ajouter une commande',()=>C.openForm('orders',null,{defaults:{status:'recue',qty:1},onSaved:id=>C.go('commandes',id)}),{icon:'plus'})));
   }
-
-  C.register('apercu', { render(root){
-    const orders = C.list('orders'), products = C.list('products'), artisans = C.list('artisans');
-    if (!orders.length && !products.length && !artisans.length){ root.append(welcome()); return; }
-
-    const st = C.settings(), month = C.today().slice(0,7);
-    const rev = orders.filter(o => C.REVENUE_ORDER.includes(o.status));
-    const monthRev = rev.filter(o => dayKey(o.date).slice(0,7) === month);
-    const ca = monthRev.reduce((a,o) => a + revenueOf(o), 0);
-    const net = monthRev.reduce((a,o) => a + C.calc.order(o).net, 0);
-    const margin = ca ? net/ca : null;
-    const tgt = C.num(st.targetMargin);
-    const active = orders.filter(o => C.ACTIVE_ORDER.includes(o.status)).length;
-    const late = C.lateOrders().length;
-    const openT = C.list('tickets').filter(t => t.status!=='resolu').length;
-    const signed = artisans.filter(a => a.stage==='signe').length;
-    const published = products.filter(p => p.status==='publie').length;
-
-    root.append(h('div',{class:'grid g4'},
-      C.kpi('CA du mois', C.eur(ca), `${monthRev.length} commande(s) facturée(s)`),
-      C.kpi('Résultat estimé du mois', C.eur(net), margin==null ? 'Marge —' : `Marge ${C.pct(margin)} · cible ${tgt} %`, margin==null ? null : margin*100 >= tgt ? 'good' : net < 0 ? 'bad' : 'warn'),
-      C.kpi('Commandes à suivre', String(active), 'Ventes pas encore clôturées'),
-      C.kpi('En retard', String(late), late ? 'À vérifier avec l’artisan' : 'Aucun délai dépassé', late ? 'bad' : null)));
-
-    root.append(h('div',{class:'grid g2'},
-      C.section('Priorités opérationnelles', [h('button',{class:'btn sm ghost',onclick:()=>C.go('commandes')},'Toutes les commandes')], todo()),
-      h('section',{class:'card',style:'background:var(--accent);color:#fff;border-color:transparent'},
-        h('div',{class:'eyebrow',style:'color:rgba(255,255,255,.72)'},'Réseau & catalogue'),
-        h('div',{class:'grid g2',style:'gap:18px;margin-top:10px'},
-          h('div',null,h('div',{class:'small',style:'color:rgba(255,255,255,.76)'},'Artisans signés'),h('div',{style:'font:700 25px var(--f-display)'},`${signed} / ${st.targets.signed}`),h('button',{class:'btn sm',style:'margin-top:8px',onclick:()=>C.go('artisans')},'Suivre la prospection')),
-          h('div',null,h('div',{class:'small',style:'color:rgba(255,255,255,.76)'},'Références publiées'),h('div',{style:'font:700 25px var(--f-display)'},`${published} / ${st.targets.products}`),h('button',{class:'btn sm',style:'margin-top:8px',onclick:()=>C.go('produits')},'Voir le catalogue'))))));
-
-    const goal = C.num(st.monthlyTarget);
-    root.append(h('div',{class:'grid g2'},
-      C.section('Objectif du mois', [h('button',{class:'btn sm ghost', onclick:() => C.go('reglages')}, 'Modifier l’objectif')],
-        h('div',{class:'row between small', style:'margin-bottom:6px'},
-          h('span',{class:'num'}, `${C.eur(ca)} sur ${C.eur(goal)}`),
-          h('span',{class:'num muted'}, goal ? C.pct(ca/goal) : '—')),
-        bar(goal ? ca/goal : 0, goal && ca >= goal ? 'var(--good)' : 'var(--accent)')),
-      C.section('Chiffre d’affaires par jour', [h('span',{class:'small muted'}, '30 derniers jours')], chart30(rev))));
-
-    root.append(h('div',{class:'grid g3'},
-      C.section('CA par plateforme', null, byPlatform(rev)),
-      C.section('Prospection artisans', null, funnel()),
-      C.section('SAV à suivre', [h('button',{class:'btn sm ghost',onclick:()=>C.go('sav')},'Ouvrir le SAV')],
-        openT ? h('div',{class:'row between'}, h('span',null,openT+' ticket(s) non résolu(s)'), h('span',{class:'pill warn'},'À suivre')) : h('div',{class:'small muted'},'Aucun ticket ouvert.')),
-      C.section('Activité récente', null, journal())));
+  function progress(ratio){
+    const width=Math.round(Math.max(0,Math.min(1,ratio))*100);
+    return h('div',{class:'progress','aria-hidden':'true'},h('span',{style:'width:'+width+'%'}));
+  }
+  function groupsOf(orders){
+    const sums=new Map();
+    for(const o of orders){
+      const key=o.platform||'autre';
+      sums.set(key,(sums.get(key)||0)+revenue(o));
+    }
+    return [...sums].sort((a,b)=>b[1]-a[1]);
+  }
+  function chart(buckets){
+    const ns='http://www.w3.org/2000/svg';
+    const s=(tag,attrs,child)=>{const el=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);if(child!=null)el.textContent=child;return el;};
+    const max=Math.max(0,...buckets.map(d=>d.value));
+    if(!max) return C.empty('Aucune vente sur cette période','Les commandes comptabilisées alimenteront le graphique.');
+    const step=590/buckets.length, ceiling=Math.ceil(max/100)*100 || 100;
+    const svg=s('svg',{viewBox:'0 0 650 215',role:'img','aria-label':'Chiffre d’affaires par période'});
+    for(let i=0;i<4;i++){
+      const y=181-i*52;
+      svg.append(s('line',{x1:55,x2:645,y1:y,y2:y,stroke:'var(--line)'}),s('text',{x:49,y:y+3,'text-anchor':'end','font-size':10,fill:'var(--fg-3)'},money(ceiling*i/3)));
+    }
+    buckets.forEach(({label,value},i)=>{
+      const size=value/ceiling*156;
+      const rect=s('rect',{x:55+i*step+step*.18,y:181-size,width:step*.64,height:size,rx:Math.min(4,step*.16),fill:'var(--accent)'});
+      rect.append(s('title',{},label+' : '+C.eur(value)));
+      svg.append(rect);
+      const interval=Math.ceil(buckets.length/6);
+      if(i%interval===0||i===buckets.length-1&&i%interval>interval/2)svg.append(s('text',{x:55+i*step+step/2,y:200,'text-anchor':'middle','font-size':10,fill:'var(--fg-3)'},label));
+    });
+    return h('div',{class:'chart'},svg,h('details',null,h('summary',{class:'small muted'},'Voir les valeurs du graphique'),
+      h('dl',{class:'order-fields'},buckets.map(x=>h('div',null,h('dt',null,x.label),h('dd',null,C.eur(x.value)))))));
+  }
+  function rolling(days, orders){
+    const start=new Date();start.setHours(12,0,0,0);start.setDate(start.getDate()-days+1);
+    const width=days===7?1:days===30?3:7;
+    const periods=[];
+    const map=new Map();
+    for(let i=0;i<days;i++){
+      const date=new Date(start);date.setDate(start.getDate()+i);
+      const dateKey=C.dayKey(date), index=Math.floor(i/width);
+      if(!periods[index]) periods[index]={label:C.date(dateKey),value:0};
+      map.set(dateKey,index);
+    }
+    const rows=orders.filter(o=>map.has(String(o.date||'').slice(0,10)));
+    for(const row of rows) periods[map.get(row.date.slice(0,10))].value+=revenue(row);
+    return {rows,periods};
+  }
+  C.register('apercu',{render(root){
+    const items=priorityItems();
+    root.append(hero(),metrics(items),h('div',{class:'overview-grid'},queue(items),h('aside',{class:'overview-aside'},pathways(),activity())));
+  }});
+  C.register('performance',{render(root){
+    const orders=eligibleOrders(), {rows,periods}=rolling(performance.days,orders);
+    const amount=total(rows), net=estimate(rows);
+    const monthly=total(orders.filter(o=>String(o.date||'').startsWith(C.today().slice(0,7))));
+    const goal=C.num(C.settings().monthlyTarget);
+    const controls=C.segment([[7,'7 jours'],[30,'30 jours'],[90,'90 jours']],performance.days,
+      days=>{performance.days=days;C.rerender();},'Période du rapport');
+    root.append(h('div',{class:'toolbar'},controls,C.link('Simuler une marge','calcul',null,'btn')),
+      h('div',{class:'grid g4'},
+        C.kpi('Ventes enregistrées',C.eur(amount),rows.length+' commandes'),
+        C.kpi('Résultat estimé',C.eur(net),'Après les coûts paramétrés',net<0?'bad':null),
+        C.kpi('Marge estimée',amount?C.pct(net/amount):'—','Cible '+C.settings().targetMargin+' %'),
+        C.kpi('Panier moyen',rows.length?C.eur(amount/rows.length):'—','Sur la période')),
+      h('div',{class:'performance-grid'},
+        C.panel('Évolution des ventes',performance.days+' derniers jours',null,chart(periods)),
+        h('div',{class:'grid'},
+          C.panel('Répartition par canal','Cumul sur la période',null,groupsOf(rows).length
+            ? h('div',{class:'channel-list'},groupsOf(rows).map(([key,val])=>h('div',null,
+              h('div',{class:'row between'},h('b',null,C.label(C.PLATFORMS,key)),h('span',{class:'num'},C.eur(val))),
+              progress(amount?val/amount:0))))
+            :h('div',{class:'panel-pad small muted'},'Aucune vente à répartir.')),
+          C.panel('Objectif mensuel',goal?C.eur(monthly)+' sur '+C.eur(goal):'Aucun objectif configuré',C.link('Réglages','reglages',null,'btn ghost sm'),
+            h('div',{class:'panel-pad'},progress(goal?monthly/goal:0))))),
+      h('p',{class:'small muted'},'Les commandes annulées ou remboursées sont exclues. Le résultat utilise les hypothèses de frais et de coûts enregistrées dans la console.'));
   }});
 })();

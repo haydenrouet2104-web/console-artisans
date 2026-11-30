@@ -4,13 +4,9 @@
   const ui = { view:'cartes', status:'', category:'' };
 
   /* ---------- Aides ---------- */
-  const initials = name => {
-    const w = String(name||'').replace(/^Exemple\s*\u00b7\s*/,'').split(/\s+/).filter(x=>/[A-Za-z\u00c0-\u00ff0-9]/.test(x));
-    return ((w[0]||'?')[0] + ((w[1]||'')[0]||'')).toUpperCase();
-  };
   const artisanOf = p => C.find('artisans', p.artisanId);
   const listingsOf = p => C.list('listings').filter(l => l.productId === p.id);
-  const hasPrice = p => C.num(p.salePrice) > 0;
+  const hasPrice = p => C.num(p.salePrice) > 0 && p.buyPrice!=='' && p.buyPrice!=null;
   const marginTone = m => {
     const t = C.num(C.settings().targetMargin);
     return m*100 >= t ? 'good' : m*100 >= t-5 ? 'warn' : 'bad';
@@ -27,8 +23,8 @@
     h('span',{class:'small num',style:`color:var(--${scoreTone(s)});font-weight:600`}, s+' / 100'));
   const tooExpensive = p => C.num(p.publicPrice) > 0 && C.num(p.salePrice) > C.num(p.publicPrice);
 
-  const newProduct = () => C.openForm('products', null, {defaults:{status:'idee', platform:'ebay_fr', fragile:'non', intl:'a_verifier'}, onSaved:id=>openDetail(id)});
-  const newListing = p => C.openForm('listings', null, {defaults:{productId:p.id, platform:p.platform||'ebay_fr', price:p.salePrice, status:'brouillon', lang:'fr'}});
+  const newProduct = () => C.openForm('products', null, {defaults:{status:'idee', platform:'ebay_fr', fragile:'non', intl:'a_verifier'}, onSaved:id=>C.go('produits',id)});
+  const newListing = p => C.modules.annonces?.newFor?.(p);
 
   const COLS = [
     {t:'Produit', v:p=>h('b',null,p.name||'—'), csv:p=>p.name||''},
@@ -53,7 +49,7 @@
 
     nodes.push(h('div',{class:'row between'},
       h('div',{class:'row'}, C.pill('products',p.status), p.category ? h('span',{class:'muted small'},p.category) : null),
-      h('span',{class:'small muted'}, a ? 'Artisan : '+a.name : 'Artisan non renseigné')));
+      a ? C.link(a.name,'artisans',a.id,'btn sm ghost') : h('span',{class:'small muted'},'Artisan non renseigné')));
 
     if (tooExpensive(p)) nodes.push(h('div',{class:'banner warn'}, h('div',null,
       h('b',null,"Plus cher que chez l'artisan : risque de non-vente. "),
@@ -90,14 +86,12 @@
     nodes.push(h('div',{class:'card'},
       h('div',{class:'row between',style:'margin-bottom:8px'}, h('h3',{style:'margin:0'},`Annonces liées (${ls.length})`),
         h('button',{class:'btn sm',onclick:()=>{ C.closeDrawer(); C.go('annonces'); }},'Voir les annonces')),
-      ls.length ? h('div',{class:'grid',style:'gap:6px'}, ls.map(l => h('button',{class:'btn ghost',style:'justify-content:space-between;width:100%;white-space:normal;text-align:left',onclick:()=>{ C.closeDrawer(); C.go('annonces'); }},
-        h('span',null, C.label(C.PLATFORMS,l.platform), ' · ', h('span',{class:'muted'}, l.title||'Sans titre')),
-        C.pill('listings',l.status))))
+      ls.length ? h('div',{class:'grid',style:'gap:6px'}, ls.map(l => C.link([h('span',null, C.label(C.PLATFORMS,l.platform), ' · ', h('span',{class:'muted'}, l.title||'Sans titre')),C.pill('listings',l.status)],'annonces',l.id,'btn ghost')))
       : h('p',{class:'muted small',style:'margin:0'},'Aucune annonce pour ce produit.')));
 
     // Photos
     const photos = Array.isArray(p.photos) ? p.photos : [];
-    const canUpload = !!C.caps.assets;
+    const canUpload = !C.isDemo() && !!C.caps.assets;
     const status = h('span',{class:'small muted'});
     const file = h('input',{type:'file',accept:'image/*',multiple:true,style:'display:none',onchange:async e=>{
       const files = Array.from(e.target.files||[]); if (!files.length) return;
@@ -136,81 +130,48 @@
     ]);
   }
 
-  /* ---------- Carte ---------- */
   function card(p){
-    const a = artisanOf(p), s = C.calc.score(p), n = listingsOf(p).length;
-    const photo = Array.isArray(p.photos) && p.photos[0] && p.photos[0].url;
-    const visual = photo
-      ? h('img',{src:photo,alt:p.name||'Photo produit',loading:'lazy',style:'width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:var(--surface-2);display:block'})
-      : h('div',{'aria-hidden':'true',style:'width:100%;aspect-ratio:4/3;border-radius:8px;background:var(--surface-2);display:grid;place-items:center;font-family:var(--f-display);font-weight:800;font-size:28px;color:var(--fg-3)'}, initials(p.name));
-    const stat = (label, val) => h('div',null, h('div',{class:'eyebrow'},label), h('div',{class:'num',style:'font-weight:600'},val));
-    return h('div',{class:'card',role:'button',tabindex:'0',style:'cursor:pointer;display:flex;flex-direction:column;gap:10px;padding:12px',
-      onclick:()=>openDetail(p.id), onkeydown:e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); openDetail(p.id); } }},
-      visual,
-      h('div',{class:'row between',style:'align-items:flex-start;flex-wrap:nowrap'},
-        h('div',{style:'min-width:0'}, h('b',{style:'display:block'}, p.name||'Sans nom'), h('span',{class:'small muted'}, a ? a.name : 'Artisan non renseigné')),
-        C.pill('products',p.status)),
-      tooExpensive(p) ? h('div',{class:'small',style:'color:var(--bad);font-weight:600'},"Plus cher que chez l'artisan") : null,
-      h('div',{style:'display:grid;grid-template-columns:repeat(3,1fr);gap:6px'},
-        stat('Vente', C.eur(C.num(p.salePrice)||null)), stat('Achat', C.eur(C.num(p.buyPrice)||null)), h('div',null, h('div',{class:'eyebrow'},'Marge'), marginCell(p))),
-      gauge(s),
-      h('div',{class:'small muted'}, n ? `${n} annonce${n>1?'s':''} liée${n>1?'s':''}` : 'Aucune annonce'));
+    const a=artisanOf(p), n=listingsOf(p).length, score=C.calc.score(p);
+    const photo=Array.isArray(p.photos)&&p.photos[0]?.url;
+    const pair=(label,value)=>h('div',null,h('small',null,label),h('strong',null,value));
+    return h('article',{class:'catalog-item'},
+      h('div',{class:'catalog-item-header'},photo?h('img',{src:photo,alt:'',loading:'lazy'}):C.icon('box'),
+        h('span',null,p.category||'Sans catégorie'),C.pill('products',p.status)),
+      h('div',{class:'catalog-item-body'},h('div',null,C.link(p.name||'Référence sans nom','produits',p.id),
+        h('p',{class:'small muted'},a?.name||'Artisan à renseigner')),
+        h('div',{class:'catalog-stats'},
+          pair('Vente',C.eur(C.num(p.salePrice)||null)),pair('Marge',marginCell(p)),pair('Annonces',n)),
+        h('div',{class:'status-line'},tooExpensive(p)?h('span',{class:'pill bad'},'Prix public dépassé'):h('span',null,'Score de sélection'),h('b',null,score+' / 100')),
+        h('div',{class:'progress','aria-hidden':'true'},h('span',{style:'width:'+score+'%'}))));
   }
 
-  /* ---------- Rendu ---------- */
-  C.register('produits', { render(root){
-    const all = C.list('products');
-    const q = C.query();
-
-    if (!all.length){
-      root.append(C.empty('Aucun produit pour le moment', "Ajoute un premier produit d'artisan pour vérifier sa marge et préparer ses annonces.", 'Nouveau produit', newProduct));
-      root.append(h('div',{class:'row',style:'justify-content:center'}, h('button',{class:'btn ghost sm',onclick:()=>C.setDemo(true)},'Voir avec des exemples')));
-      return;
+  C.register('produits',{
+    openRecord:openDetail,
+    render(root){
+      const all=C.list('products');
+      if(!all.length){
+        root.append(C.empty('Le catalogue est vide','Ajoutez une référence, renseignez ses prix et contrôlez ses critères avant de préparer sa mise en vente.','Nouvelle référence',newProduct));
+        return;
+      }
+      const q=C.query();
+      const categories=[...new Set(all.map(p=>p.category?.trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'fr'));
+      const base=all.filter(p=>(!ui.category||p.category?.trim()===ui.category)&&(!q||C.match(p,q)||C.match(artisanOf(p)||{},q)));
+      const rows=base.filter(p=>!ui.status||p.status===ui.status);
+      const valid=C.STATUS.products.map(([key,label])=>[key,label,base.filter(p=>p.status===key).length]);
+      const filter=C.segment([['','Toutes',base.length],...valid],ui.status,key=>{ui.status=key;C.rerender();},'Étapes des références');
+      const toggle=C.segment([['cartes','Fiches'],['tableau','Tableau']],ui.view,key=>{ui.view=key;C.rerender();},'Mode d’affichage du catalogue');
+      root.append(h('div',{class:'toolbar'},h('div',{class:'row'},C.scopeSearch('Rechercher une référence','Produit, catégorie, artisan…'),
+        C.filterBar(ui,[{k:'category',label:'Toutes catégories',options:categories.map(c=>[c,c])}])),h('div',{class:'row'},
+        C.button('Exporter CSV',()=>C.exportCSV('produits',rows,COLS),{icon:'download',disabled:!rows.length}),
+        C.button('Nouvelle référence',newProduct,{kind:'primary',icon:'plus'}))));
+      const body=rows.length
+        ? ui.view==='tableau'?h('div',{class:'panel-pad'},C.table(rows,COLS,p=>C.go('produits',p.id)))
+          :h('div',{class:'catalog-grid'},rows.map(card))
+        : C.empty('Aucune référence trouvée','Ajustez la recherche ou changez les filtres.','Réinitialiser les filtres',()=>{
+          ui.status='';ui.category='';document.getElementById('q').value='';C.rerender();
+        });
+      root.append(C.panel('Références artisanales',rows.length+' affichée'+(rows.length===1?'':'s'),toggle,
+        h('div',{class:'toolbar inset'},filter),body));
     }
-
-    // Bandeau de synthèse
-    const published = all.filter(p => p.status==='publie' && hasPrice(p));
-    const avg = published.length ? published.reduce((t,p)=>t+C.calc.product(p).margin,0)/published.length : null;
-    root.append(h('div',{class:'banner'},
-      h('div',{class:'row',style:'flex:1'},
-        h('b',null, all.length+' produit'+(all.length>1?'s':'')),
-        C.STATUS.products.map(([k,l,tone]) => { const n = all.filter(p=>p.status===k).length; return n ? h('span',{class:'pill '+tone}, l+' · '+n) : null; })),
-      h('div',{class:'small'}, 'Marge moyenne publiés : ',
-        avg==null ? h('span',{class:'muted'},'—') : h('b',{class:'num',style:`color:var(--${marginTone(avg)})`}, C.pct(avg)))));
-
-    // Filtres
-    const cats = [...new Set(all.map(p=>(p.category||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'fr'));
-    if (ui.category && !cats.includes(ui.category)) ui.category = '';
-    const rows = all.filter(p =>
-      (!ui.status || p.status===ui.status) &&
-      (!ui.category || (p.category||'').trim()===ui.category) &&
-      (!q || C.match(p,q) || C.match(artisanOf(p)||{}, q)));
-
-    const toggle = h('div',{class:'row',style:'gap:0',role:'group','aria-label':"Mode d'affichage"},
-      ['cartes','tableau'].map((v,i) => h('button',{class:'btn sm'+(ui.view===v?' primary':''),'aria-pressed':String(ui.view===v),
-        style:i===0?'border-radius:8px 0 0 8px':'border-radius:0 8px 8px 0;margin-left:-1px',
-        onclick:()=>{ ui.view=v; C.rerender(); }}, v==='cartes'?'Cartes':'Tableau')));
-
-    const actions = [
-      h('button',{class:'btn',onclick:()=>C.exportCSV('produits', rows, COLS)},'Exporter CSV'),
-      h('button',{class:'btn primary',onclick:newProduct},'Nouveau produit')
-    ];
-    const bar = h('div',{class:'row between',style:'margin-bottom:12px'},
-      h('div',{class:'row'},
-        C.filterBar(ui, [{k:'status',label:'Tous les statuts',options:C.STATUS.products.map(x=>[x[0],x[1]])},
-                         {k:'category',label:'Toutes catégories',options:cats.map(c=>[c,c])}]),
-        h('span',{class:'small muted'}, rows.length+' affiché'+(rows.length>1?'s':''))),
-      toggle);
-
-    let body;
-    if (!rows.length){
-      body = C.empty('Aucun produit ne correspond', q ? `Rien pour « ${q} » avec ces filtres.` : 'Change les filtres pour voir plus de produits.',
-        (ui.status||ui.category) ? 'Effacer les filtres' : null, ()=>{ ui.status=''; ui.category=''; C.rerender(); });
-    } else if (ui.view==='tableau'){
-      body = C.table(rows, COLS, p=>openDetail(p.id));
-    } else {
-      body = h('div',{class:'grid g3'}, rows.map(card));
-    }
-    root.append(C.section('Catalogue produits', actions, bar, body));
-  }});
+  });
 })();

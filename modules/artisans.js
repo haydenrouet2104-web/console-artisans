@@ -1,15 +1,8 @@
 (function(){
   const C = window.C, h = C.h;
-  const ui = { view:'pipeline', searchFocus:false };
-  const NARROW = '(max-width:760px)';
-  const narrow = () => !!(window.matchMedia && window.matchMedia(NARROW).matches);
-
-  // Bascule empilé / colonnes quand on franchit 760 px (écouteur posé une seule fois, hors render).
-  if (window.matchMedia){
-    const mq = window.matchMedia(NARROW);
-    const onChange = () => { if (C.current && C.current()==='artisans') C.rerender(); };
-    if (mq.addEventListener) mq.addEventListener('change', onChange); else if (mq.addListener) mq.addListener(onChange);
-  }
+  const ui={view:'pipeline'};
+  const newArtisan=()=>C.openForm('artisans',null,{defaults:{stage:'a_contacter'},onSaved:id=>C.go('artisans',id)});
+  const schedule=a=>C.openForm('artisans',a,{onSaved:id=>C.go('artisans',id)});
 
   const STAGES = C.STATUS.artisans;
   const stageIdx = k => Math.max(0, STAGES.findIndex(s=>s[0]===k));
@@ -78,18 +71,18 @@
       a.notes ? h('div',{class:'small',style:'white-space:pre-wrap;color:var(--fg-2)'}, a.notes) : null);
 
     const prodBox = h('div',{class:'card'}, h('h3',null,`Produits (${products.length})`),
-      products.length ? h('div',{style:'display:flex;flex-direction:column;gap:6px'}, products.map(p=>h('button',{class:'btn ghost',style:'justify-content:space-between;width:100%;text-align:left',onclick:()=>C.openForm('products',p)},
+      products.length ? h('div',{style:'display:flex;flex-direction:column;gap:6px'}, products.map(p=>h('button',{class:'btn ghost',style:'justify-content:space-between;width:100%;text-align:left',onclick:()=>C.go('produits',p.id)},
         h('span',{style:'overflow:hidden;text-overflow:ellipsis'},p.name||'Sans nom'), h('span',{class:'row',style:'gap:6px'}, h('span',{class:'num small'},C.eur(C.num(p.salePrice))), C.pill('products',p.status)))))
       : h('div',{class:'muted small'},'Aucun produit lié à cet artisan.'));
 
     const ordBox = h('div',{class:'card'}, h('h3',null,`Commandes liées (${orders.length})`),
       h('div',{class:'small',style:'margin-bottom:8px'}, 'Délai moyen constaté (commande → expédition) : ', h('b',{class:'num'}, avgDelay==null ? '—' : avgDelay.toFixed(1).replace('.',',')+' j'), delays.length ? h('span',{class:'muted'},` sur ${delays.length} expédition(s)`) : null),
       orders.length ? h('div',{style:'display:flex;flex-direction:column;gap:4px'}, orders.slice(0,12).map(o=>h('div',{class:'row between small'},
-        h('span',{class:'mono'},o.ref||'—'), h('span',{class:'muted'},C.date(o.date)), C.pill('orders',o.status), h('span',{class:'num'},C.eur(C.num(o.price)*(C.num(o.qty)||1))))),
+        C.link(o.ref||'Commande','commandes',o.id,'mono'), h('span',{class:'muted'},C.date(o.date)), C.pill('orders',o.status), h('span',{class:'num'},C.eur(C.num(o.price)*(C.num(o.qty)||1))))),
         orders.length>12 ? h('div',{class:'muted small'},`… et ${orders.length-12} autres`) : null)
       : h('div',{class:'muted small'},'Aucune commande pour ces produits.'));
 
-    const noteIn = h('textarea',{placeholder:'Ex. Appel : intéressé, rappeler jeudi avec une proposition chiffrée.'});
+    const noteIn = h('textarea',{id:'artisanNote',placeholder:'Ex. Appel : intéressé, rappeler jeudi avec une proposition chiffrée.'});
     const addNote = h('button',{class:'btn primary sm',onclick:async()=>{
       const text = noteIn.value.trim(); if (!text){ C.toast('Écris la note avant de l’ajouter'); return; }
       addNote.disabled = true;
@@ -103,7 +96,7 @@
     }},"Ajouter une note d'échange");
     const hist = (a.history||[]).slice().sort((x,y)=>String(y.at||'').localeCompare(String(x.at||'')));
     const histBox = h('div',{class:'card'}, h('h3',null,'Historique des échanges'),
-      h('div',{class:'field'}, h('label',null,"Ajouter une note d'échange"), noteIn), h('div',{class:'row',style:'margin:8px 0 12px'}, addNote),
+      h('div',{class:'field'}, h('label',{for:'artisanNote'},"Ajouter une note d'échange"), noteIn), h('div',{class:'row',style:'margin:8px 0 12px'}, addNote),
       hist.length ? h('div',{style:'display:flex;flex-direction:column;gap:8px'}, hist.map(e=>h('div',{style:'border-left:2px solid var(--line-2);padding-left:10px'},
         h('div',{class:'muted small'}, C.dateTime(e.at)), h('div',{style:'white-space:pre-wrap'}, e.text||''))))
       : h('div',{class:'muted small'},'Aucun échange noté pour l’instant.'));
@@ -112,23 +105,28 @@
     const scriptBox = h('div',{class:'card'}, h('div',{class:'row between',style:'margin-bottom:8px'}, h('h3',{style:'margin:0'},"Script d'appel"), h('button',{class:'btn sm',onclick:()=>copy(script)},'Copier le script')),
       h('div',{style:'white-space:pre-wrap;background:var(--surface-2);border-radius:8px;padding:10px 12px;font-size:13.5px;user-select:text'}, script));
 
-    C.openDrawer(a.name||'Artisan', [coord, scriptBox, histBox, prodBox, ordBox],
-      [h('button',{class:'btn primary',onclick:()=>C.openForm('artisans', C.find('artisans',a.id)||a)},'Modifier'), h('button',{class:'btn',onclick:C.closeDrawer},'Fermer')]);
+    const followup=h('div',{class:'detail-action'},h('h3',null,'Prochaine action'),
+      h('p',null,[a.nextAction,a.nextDate?C.date(a.nextDate):''].filter(Boolean).join(' · ')||'Aucune relance prévue.'),
+      C.button('Planifier ou modifier une relance',()=>schedule(a),{icon:'calendar',small:true}));
+    C.openDrawer(a.name||'Artisan', [followup, coord, prodBox, ordBox, histBox, scriptBox],
+      [C.button('Modifier la fiche',()=>schedule(a),{kind:'primary'}),
+       C.button('Ajouter une référence',()=>C.openForm('products',null,{defaults:{artisanId:a.id,status:'idee'},onSaved:id=>C.go('produits',id)}),{icon:'plus'}),
+       C.button('Fermer',()=>C.closeDrawer(),{kind:'ghost'})]);
   }
 
   function card(a){
     const i = stageIdx(stageOf(a));
     const late = overdue(a);
-    return h('div',{class:'card',style:'padding:10px 12px;cursor:pointer;display:flex;flex-direction:column;gap:4px',onclick:()=>openArtisan(a)},
-      h('b',null, a.name||'Sans nom'),
+    return h('article',{class:'card partner-card'},
+      C.link(a.name||'Sans nom','artisans',a.id,'partner-title'),
       a.company ? h('div',{class:'small'}, a.company) : null,
       h('div',{class:'muted small'}, [a.specialty, a.city].filter(Boolean).join(' · ') || '—'),
       a.nextAction || a.nextDate ? h('div',{class:'small',style:late?'color:var(--bad);font-weight:600':'color:var(--fg-2)'}, '→ ', a.nextAction||'Action', a.nextDate ? ' · '+C.date(a.nextDate) : '', late ? ' (en retard)' : '') : null,
       h('div',{class:'row between',style:'margin-top:4px'},
         h('span',{class:'small'}, a.discount!==''&&a.discount!=null ? h('span',{class:'pill brass'},'Remise '+a.discount+' %') : h('span',{class:'muted'},'Remise —')),
         h('span',{class:'row',style:'gap:4px'},
-          h('button',{class:'btn sm',title:'Étape précédente','aria-label':'Étape précédente',disabled:i===0,onclick:e=>{e.stopPropagation(); moveStage(a,-1);}},'←'),
-          h('button',{class:'btn sm',title:'Étape suivante','aria-label':'Étape suivante',disabled:i===STAGES.length-1,onclick:e=>{e.stopPropagation(); moveStage(a,1);}},'→'))));
+          h('button',{class:'btn sm',title:'Étape précédente','aria-label':'Étape précédente pour '+a.name,disabled:i===0,onclick:e=>{e.stopPropagation(); moveStage(a,-1);}},'←'),
+          h('button',{class:'btn sm',title:'Étape suivante','aria-label':'Étape suivante pour '+a.name,disabled:i===STAGES.length-1,onclick:e=>{e.stopPropagation(); moveStage(a,1);}},'→'))));
   }
 
   function bar(label, n, target){
@@ -140,7 +138,7 @@
   }
 
   const COLS = [
-    {t:'Nom', v:a=>h('b',null,a.name||'—'), csv:a=>a.name},
+    {t:'Nom', v:a=>C.link(a.name||'Artisan','artisans',a.id,'partner-title'), csv:a=>a.name},
     {t:'Atelier', v:a=>a.company||'—', csv:a=>a.company},
     {t:'Spécialité', v:a=>a.specialty||'—', csv:a=>a.specialty},
     {t:'Ville', v:a=>a.city||'—', csv:a=>a.city},
@@ -151,52 +149,51 @@
   ];
   const CSV_EXTRA = [{t:'Région',csv:a=>a.region},{t:'E-mail',csv:a=>a.email},{t:'Téléphone',csv:a=>a.phone},{t:'Site',csv:a=>a.website},{t:'Délai (j)',csv:a=>a.delayDays},{t:'Notes',csv:a=>a.notes}];
 
-  C.register('artisans', { render(root){
-    const all = C.list('artisans');
-    const q = C.query();
-    const rows = all.filter(a=>C.match(a,q));
-    const s = C.settings(), tg = s.targets||{};
-
-    // En-tête
-    const search = h('input',{type:'search',placeholder:'Rechercher (nom, ville, spécialité…)',value:q,'aria-label':'Recherche globale',
-      style:'background:var(--bg);border:1px solid var(--line-2);border-radius:8px;padding:6px 10px;min-width:0;width:min(260px,100%)',
-      onfocus:()=>{ui.searchFocus=true;}, onblur:e=>{ if (e.target.isConnected) ui.searchFocus=false; },
-      oninput:e=>{ ui.searchFocus=true; const g=document.getElementById('q'); if (g){ g.value=e.target.value; g.dispatchEvent(new Event('input')); } }});
-    const toggle = h('div',{class:'row',style:'gap:0'},
-      h('button',{class:'btn sm'+(ui.view==='pipeline'?' primary':''),'aria-pressed':String(ui.view==='pipeline'),onclick:()=>{ui.view='pipeline'; C.rerender();}},'Pipeline'),
-      h('button',{class:'btn sm'+(ui.view==='table'?' primary':''),'aria-pressed':String(ui.view==='table'),onclick:()=>{ui.view='table'; C.rerender();}},'Tableau'));
-    root.append(h('div',{class:'row between'},
-      h('div',{class:'row'}, h('button',{class:'btn primary',onclick:()=>C.openForm('artisans',null,{defaults:{stage:'a_contacter'}})},'Nouvel artisan'),
-        h('button',{class:'btn',onclick:()=>C.exportCSV('artisans', rows, COLS.concat(CSV_EXTRA)),disabled:!rows.length},'Exporter CSV')),
-      h('div',{class:'row'}, toggle, search)));
-    if (ui.searchFocus){ search.focus(); try{ search.setSelectionRange(search.value.length, search.value.length); }catch(e){} }
-
-    // Objectifs
-    const contacted = all.filter(a=>stageOf(a)!=='a_contacter').length;
-    const talks = all.filter(a=>['discussion','signe'].includes(stageOf(a))).length;
-    const signed = all.filter(a=>stageOf(a)==='signe').length;
-    root.append(h('div',{class:'grid g3'}, bar('Contactés', contacted, tg.contacted), bar('En discussion', talks, tg.talks), bar('Signés', signed, tg.signed)));
-
-    if (!all.length){
-      const e = C.empty('Aucun artisan pour l’instant', 'Ajoute les ateliers que tu veux démarcher : ils apparaîtront dans le pipeline, de « À contacter » à « Signé ».', 'Nouvel artisan', ()=>C.openForm('artisans',null,{defaults:{stage:'a_contacter'}}));
-      e.append(h('button',{class:'btn ghost sm',onclick:()=>C.setDemo(true)},'Voir avec des exemples'));
-      root.append(e); return;
+  C.register('artisans',{
+    openRecord(id){openArtisan(C.find('artisans',id));},
+    render(root){
+      const all=C.list('artisans');
+      const q=C.query();
+      const targets=C.settings().targets;
+      if(!all.length){
+        root.append(C.empty('Aucun artisan dans le réseau','Ajoutez un atelier pour suivre vos échanges, ses références et les conditions négociées.','Nouvel artisan',newArtisan));
+        return;
+      }
+      const rows=all.filter(a=>C.match(a,q));
+      const dated=rows.filter(a=>a.nextDate && stageOf(a)!=='refuse').sort((a,b)=>a.nextDate.localeCompare(b.nextDate));
+      const due=dated.filter(a=>a.nextDate<=C.today());
+      const stats=[
+        ['Ateliers contactés',all.filter(a=>stageOf(a)!=='a_contacter').length,targets.contacted],
+        ['Discussions engagées',all.filter(a=>['discussion','signe'].includes(stageOf(a))).length,targets.talks],
+        ['Partenaires signés',all.filter(a=>stageOf(a)==='signe').length,targets.signed]
+      ];
+      const view=C.segment([['pipeline','Pipeline'],['relances','Agenda des relances',due.length],['table','Répertoire']],ui.view,
+        key=>{ui.view=key;C.rerender();},'Vues des artisans');
+      const toolbar=h('div',{class:'toolbar'},view,
+        h('div',{class:'row'},C.scopeSearch('Rechercher un artisan','Nom, ville, spécialité…'),
+          C.button('Exporter CSV',()=>C.exportCSV('artisans',rows,COLS.concat(CSV_EXTRA)),{icon:'download',disabled:!rows.length}),
+          C.button('Nouvel artisan',newArtisan,{kind:'primary',icon:'plus'})));
+      root.append(h('div',{class:'grid g3'},stats.map(x=>bar(...x))),toolbar);
+      if(!rows.length){root.append(C.empty('Aucun artisan trouvé','Essayez un autre nom, une ville ou une spécialité.'));return;}
+      if(ui.view==='relances'){
+        root.append(C.panel('Relances prévues',due.length+' à traiter aujourd’hui ou en retard',null,
+          dated.length?h('ul',{class:'mini-list partner-agenda'},dated.map(a=>h('li',null,C.link([
+            h('span',null,h('strong',null,a.nextAction||'Relancer '+a.name),h('small',null,a.name)),
+            h('span',{class:'pill '+(a.nextDate<=C.today()?'warn':'muted')},C.date(a.nextDate)),
+            C.icon('arrow')
+          ],'artisans',a.id)))):C.empty('Aucune relance planifiée','Ouvrez une fiche artisan pour ajouter la prochaine action et sa date.')));
+        return;
+      }
+      if(ui.view==='table'){
+        root.append(C.table(rows,COLS));
+        return;
+      }
+      const byDate=(a,b)=>(a.nextDate||'9999').localeCompare(b.nextDate||'9999');
+      root.append(h('div',{class:'pipeline-board',tabindex:'0',role:'region','aria-label':'Pipeline des artisans'},STAGES.map(([key,name,tone])=>{
+        const items=rows.filter(a=>stageOf(a)===key).sort(byDate);
+        return h('section',{class:'pipeline-lane'},h('header',null,h('strong',null,name),h('span',{class:'pill '+tone},items.length)),
+          items.length?items.map(card):h('p',{class:'small muted'},'Aucun artisan'));
+      })));
     }
-    if (!rows.length){ root.append(C.empty('Aucun résultat', `Aucun artisan ne correspond à « ${q} ».`)); return; }
-
-    if (ui.view==='table'){
-      root.append(C.table(rows, COLS, openArtisan));
-      return;
-    }
-
-    const stacked = narrow();
-    const board = h('div',{style: stacked ? 'display:flex;flex-direction:column;gap:14px' : 'display:flex;gap:12px;overflow-x:auto;padding-bottom:6px;align-items:flex-start'});
-    STAGES.forEach(([k,l,tone])=>{
-      const items = rows.filter(a=>stageOf(a)===k);
-      board.append(h('div',{style:(stacked?'':'flex:1 0 220px;min-width:220px;')+'background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r);padding:10px;display:flex;flex-direction:column;gap:8px'},
-        h('div',{class:'row between'}, h('span',{class:'pill '+tone},l), h('span',{class:'num small muted'},String(items.length))),
-        items.length ? items.map(card) : h('div',{class:'muted small',style:'padding:6px 2px'},'Aucun artisan')));
-    });
-    root.append(board);
-  }});
+  });
 })();

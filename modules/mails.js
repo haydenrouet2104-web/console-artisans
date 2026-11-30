@@ -84,7 +84,7 @@
   }
 
   C.register('mails', { render(root){
-    if (!C.caps.mcp){
+    if (C.isDemo() || !C.caps.mcp){
       root.append(C.empty('Gmail non disponible ici',
         "La boîte mail s'affiche quand la console est ouverte sur claude.ai, connecté au compte où Gmail est branché. Les autres modules fonctionnent sans."));
       return;

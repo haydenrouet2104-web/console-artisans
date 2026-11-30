@@ -13,7 +13,11 @@
   function mark(){ const b=document.getElementById('setSave'); if(b){ b.disabled=!dirty; b.textContent=dirty?'Enregistrer les réglages':'Enregistré'; } }
 
   async function save(){
-    const s = clone(draft); await C.saveSettings(s); dirty=false; mark(); C.toast('Réglages enregistrés'); C.log('Réglages modifiés','decision');
+    const button=document.getElementById('setSave');
+    button.disabled=true;
+    try{await C.saveSettings(clone(draft));dirty=false;C.toast('Réglages enregistrés');void C.log('Réglages modifiés','decision');}
+    catch{C.toast('Enregistrement impossible. Réessayez.');}
+    finally{mark();}
   }
 
   C.register('reglages', { render(root){
@@ -42,7 +46,7 @@
     const tb = h('tbody');
     C.PLATFORMS.forEach(([k,l])=>{
       draft.fees[k] = draft.fees[k] || {pct:0,fixed:0};
-      const mk = (field) => h('input',{type:'number',step:'any',id:`fee_${k}_${field}`,value:draft.fees[k][field]??'',style:'width:90px;background:var(--bg);border:1px solid var(--line-2);border-radius:6px;padding:4px 6px',
+      const mk = (field) => h('input',{type:'number',step:'any',id:`fee_${k}_${field}`,'aria-label':l+' · '+(field==='pct'?'Commission en %':'Frais fixes en euros'),value:draft.fees[k][field]??'',style:'width:90px;background:var(--bg);border:1px solid var(--line-2);border-radius:6px;padding:4px 6px',
         oninput:e=>{ draft.fees[k][field]= e.target.value===''?'':C.num(e.target.value); dirty=true; mark(); }});
       tb.append(h('tr',null, h('td',null,l), h('td',{class:'r'},mk('pct')), h('td',{class:'r'},mk('fixed'))));
     });
@@ -52,6 +56,11 @@
     const mq = h('input',{id:'set_mailQuery',value:draft.mailQuery||'',style:'width:100%;background:var(--bg);border:1px solid var(--line-2);border-radius:8px;padding:7px 10px',oninput:e=>{ draft.mailQuery=e.target.value; dirty=true; mark(); }});
     root.append(C.section('Boîte mail', null, h('div',{class:'field'}, h('label',{for:'set_mailQuery'},'Recherche Gmail par défaut'), mq)));
 
+    const appearance=h('select',{class:'btn',id:'appearance',onchange:e=>C.setTheme(e.target.value)},
+      h('option',{value:'system'},'Comme l’appareil'),h('option',{value:'light'},'Clair'),h('option',{value:'dark'},'Sombre'));
+    appearance.value=C.getTheme();
+    root.append(C.panel('Apparence','Préférence enregistrée dans ce navigateur',null,
+      h('div',{class:'panel-pad row'},h('label',{for:'appearance'},'Thème'),appearance)));
     root.append(C.section('Données d’exemple', null,
       h('p',{class:'small muted',style:'margin:0 0 10px'},"Le mode démo charge des commandes, produits et artisans fictifs en mémoire pour tester la console. Rien n'est enregistré."),
       h('button',{class:'btn',onclick:()=>C.setDemo(!C.isDemo())}, C.isDemo()?'Quitter le mode démo':'Activer le mode démo')));

@@ -24,7 +24,7 @@
           h('label',{class:'row small'}, h('input',{type:'checkbox',id:'hideDone',checked:ui.hideDone,onchange:e=>{ui.hideDone=e.target.checked;C.rerender();}}),'Masquer les tâches faites'),
           h('button',{class:'btn sm primary',onclick:()=>C.openForm('tasks',null,{defaults:{status:'a_faire'}})},'Nouvelle tâche'))),
       h('div',{style:'height:8px;border-radius:999px;background:var(--surface-2);overflow:hidden;margin-top:10px'}, h('div',{style:`height:100%;width:${Math.round(ratio*100)}%;background:var(--good);transition:width .4s`})),
-      h('p',{class:'small muted',style:'margin:8px 0 0'},"Règle : aucune dépense avant 10 ventes rentables avec un artisan pilote. Coche au fil de l'eau, ton associé voit la même liste.")));
+      h('p',{class:'small muted',style:'margin:8px 0 0'},"Suivez les tâches de préparation par domaine et marquez-les au fur et à mesure.")));
 
     if (!all.length){ root.append(C.empty('Aucune tâche','La checklist de lancement apparaîtra ici.','Ajouter une tâche',()=>C.openForm('tasks',null,{defaults:{status:'a_faire'}}))); return; }
 
